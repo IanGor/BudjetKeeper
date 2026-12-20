@@ -7,6 +7,7 @@ import {
   formatCompactRub,
   formatMonthParts,
   shiftMonth,
+  splitPercents,
   summarizePulseMonth,
   totalSixMonths,
   type PulseReportData,
@@ -28,7 +29,7 @@ function TwoColorLegend() {
         <span className="pulse-legend-shield">
           <Shield size={12} strokeWidth={2.2} />
         </span>
-        Финподушка
+        Копилки
       </span>
     </div>
   )
@@ -49,7 +50,7 @@ function CategoryLegend({ primaryName }: { primaryName: string }) {
         <span className="pulse-legend-shield">
           <Shield size={12} strokeWidth={2.2} />
         </span>
-        Финподушка
+        Копилки
       </span>
     </div>
   )
@@ -156,12 +157,12 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
 
   const initialChartMonth = recentData?.months.includes(selectedMonth) ? selectedMonth : currentMonth
   const pctPlan = summary && summary.planned > 0 ? Math.round((summary.spent / summary.planned) * 100) : 0
+  const isOverPlan = Boolean(summary && summary.planned > 0 && summary.spent > summary.planned)
   const maxSum = summary ? Math.max(summary.planned, summary.spent, 1) : 1
   const pctElapsed = summary ? Math.round(summary.elapsed * 100) : 0
-  const cushionLabel =
-    summary && summary.cushionAccounts.length === 1
-      ? summary.cushionAccounts[0].account?.name ?? 'Финподушка'
-      : 'Финподушка'
+  const { regularPct, cushionPct } = summary
+    ? splitPercents(summary.regularTotal, summary.cushionTotal)
+    : { regularPct: 0, cushionPct: 0 }
 
   const catSeries = chartCatId && recentData ? categorySixMonths(recentData, chartCatId, entities) : []
   const chartCat = chartCatId ? entities[chartCatId] : undefined
@@ -222,18 +223,40 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
             <div className="pulse-summary-top">
               <div className="pulse-summary-left">
                 <div className="pulse-summary-label">Потрачено в {monthParts.prep}</div>
-                <div className={`pulse-summary-total num${summary.planned > 0 && summary.spent > summary.planned ? ' over' : ''}`}>
+                <div className={`pulse-summary-total num${isOverPlan ? ' over' : ''}`}>
                   {formatRub(summary.spent)}
                 </div>
               </div>
               <div className="pulse-summary-right">
                 <span className="pulse-summary-cue">6 мес ›</span>
-                {summary.planned > 0 && (
-                  <span className="pulse-summary-plan num">
-                    из {formatAmount(summary.planned)} · {pctPlan}%
-                  </span>
+                {summary.planned > 0 ? (
+                  <>
+                    <span className={`pulse-summary-pct num${isOverPlan ? ' over' : ''}`}>
+                      {pctPlan}% от плана
+                    </span>
+                    <span className="pulse-summary-plan num">план {formatRub(summary.planned)}</span>
+                  </>
+                ) : (
+                  <span className="pulse-summary-plan">без плана</span>
                 )}
               </div>
+            </div>
+
+            <div className="pulse-split-row num">
+              <span className="pulse-split-item">
+                <span className="pulse-split-label">
+                  <span className="pulse-legend-dot regular" />
+                  Основные счета
+                </span>
+                <strong>{formatRub(summary.regularTotal)}</strong>
+              </span>
+              <span className={`pulse-split-item${summary.cushionTotal > 0 ? ' cushion' : ''}`}>
+                <span className="pulse-split-label">
+                  <Shield size={12} strokeWidth={2.2} className="pulse-split-shield" />
+                  Копилки
+                </span>
+                <strong>{formatRub(summary.cushionTotal)}</strong>
+              </span>
             </div>
 
             <div className="pulse-summary-bar">
@@ -247,6 +270,13 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
                   style={{ width: `${(summary.cushionTotal / maxSum) * 100}%` }}
                 />
               </div>
+              {isOverPlan && (
+                <span
+                  className="pulse-bar-plan-mark"
+                  style={{ left: `${(summary.planned / maxSum) * 100}%` }}
+                  aria-label="План 100%"
+                />
+              )}
               {summary.isCurrent && summary.planned > 0 && (
                 <span
                   className="pulse-bar-today"
@@ -255,34 +285,50 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
               )}
             </div>
 
+            <div className="pulse-bar-scale num">
+              <span>
+                {summary.spent > 0 ? `Основные ${regularPct}% · Копилки ${cushionPct}%` : 'Трат пока нет'}
+              </span>
+              {summary.planned > 0 && (
+                <span>
+                  {isOverPlan ? (
+                    <>
+                      План 100% · <strong className="over">Факт {pctPlan}%</strong>
+                    </>
+                  ) : (
+                    <>
+                      Факт {pctPlan}% · План 100%
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+
             <div className="pulse-summary-subrow num">
-              <span>
-                {summary.isCurrent ? (
+              {summary.isCurrent ? (
+                <>
+                  <span>Доступно на счетах сейчас</span>
+                  <strong className={summary.available < 0 ? 'over' : undefined}>
+                    {formatRub(summary.available)}
+                  </strong>
+                </>
+              ) : summary.planned > 0 ? (
+                isOverPlan ? (
                   <>
-                    Доступно <strong>{formatRub(summary.available)}</strong>
-                  </>
-                ) : summary.planned > 0 ? (
-                  <>
-                    Потрачено <strong>{pctPlan}%</strong> плана
+                    <span>Сверх плана</span>
+                    <strong className="over">+{formatRub(summary.spent - summary.planned)}</strong>
                   </>
                 ) : (
-                  'Без плана'
-                )}
-              </span>
-              <span>
-                {summary.cushionTotal > 0 ? (
-                  <span className="pulse-cushion-inline">
-                    <Shield size={12} strokeWidth={2.2} />
-                    {cushionLabel} <strong>{formatRub(summary.cushionTotal)}</strong>
-                  </span>
-                ) : (
-                  <strong className="ok">Подушки не тронуты</strong>
-                )}
-              </span>
+                  <>
+                    <span>Осталось от плана</span>
+                    <strong className="ok">{formatRub(summary.planned - summary.spent)}</strong>
+                  </>
+                )
+              ) : (
+                <span>Закрытый месяц</span>
+              )}
             </div>
           </button>
-
-          <TwoColorLegend />
 
           {summary.rows.length === 0 ? (
             <div className="empty">В этом месяце трат пока нет</div>
@@ -432,7 +478,7 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
                 {sel.entries.map((e) => {
                   const roleLabel =
                     e.role === 'cushion'
-                      ? 'Финподушка · вне баланса'
+                      ? 'Копилка · вне баланса'
                       : e.role === 'other'
                         ? 'Другой счёт'
                         : primaryAccount
@@ -510,7 +556,7 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
                     <span className="main">
                       <div>{row.account?.name ?? 'Счёт'}</div>
                       <div className={`sub${row.isCushion ? ' pulse-sub-cushion' : ''}`}>
-                        {row.isCushion ? 'Финподушка · вне баланса' : 'Основной счёт'}
+                        {row.isCushion ? 'Копилка · вне баланса' : 'Основной счёт'}
                       </div>
                     </span>
                     <span className="amt">{formatRub(row.total)}</span>
