@@ -1,25 +1,37 @@
 import { ArrowLeftRight, Delete } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useOnline } from '../hooks/useOnline'
 import { hasOperator, kopecksToInput, pressKey, type Key } from '../lib/keypad'
 import { evalExpression, formatRub, MAX_KOPECKS } from '../lib/money'
 import { celebrateDrop } from '../lib/celebrate'
 import { canFlow, flowLabel } from '../lib/rules'
 import { adjustmentFor, todayISO } from '../lib/totals'
-import type { Entity, Transaction } from '../lib/types'
-import { useBudget } from '../store/budget'
+import type { Entity, EntityKind, Transaction } from '../lib/types'
+import { selectKind, useBudget } from '../store/budget'
 import { Orb } from './Coin'
 import { DateField } from './DateField'
 import { Sheet } from './Sheet'
 
+type FlowKind = 'expense' | 'transfer' | 'income'
+
+function flowKinds(kind: FlowKind): [EntityKind, EntityKind] {
+  if (kind === 'income') return ['income', 'account']
+  if (kind === 'transfer') return ['account', 'account']
+  return ['account', 'expense']
+}
+
 interface Props {
-  /** null on one side = balance adjustment */
-  from: Entity | null
-  to: Entity | null
+  /** null on one side = balance adjustment; optional when freeFlow is true */
+  from?: Entity | null
+  to?: Entity | null
   /** existing transaction when editing */
   tx?: Transaction
   /** "set balance" mode: the entered value is the account's new balance */
   balance?: { account: Entity; current: number }
+  /** initial occurred_at date (YYYY-MM-DD) when creating a new operation */
+  initialDate?: string
+  /** allows picking Расход / Перевод / Доход directly inside the sheet */
+  freeFlow?: boolean
   onClose(): void
 }
 
@@ -27,36 +39,96 @@ const KEYS: Key[] = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '�
 const KEYBOARD: Record<string, Key> = { '.': '.', ',': '.', '+': '+', '-': '−', '*': '×', '/': '÷', Backspace: 'back' }
 const ADJUSTMENT = 'Корректировка'
 
-function SidePicker({ label, value, options, onChange }: { label: string; value: string; options: Entity[]; onChange(id: string): void }) {
+function SidePicker({
+  label,
+  value,
+  options,
+  amount,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: Entity[]
+  amount?: number
+  onChange(id: string): void
+}) {
+  const id = useId()
   return (
-    <label className="field">
-      <span>{label}</span>
-      <select className="input" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+    <div className="field">
+      <div className="field-head">
+        <label htmlFor={id}>{label}</label>
+        {amount !== undefined && (
+          <span className={`field-amt num${amount < 0 ? ' neg' : ''}`}>{formatRub(amount)}</span>
+        )}
+      </div>
+      <select id={id} className="input" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((e) => (
           <option key={e.id} value={e.id}>
             {e.name}
           </option>
         ))}
       </select>
-    </label>
+    </div>
   )
 }
 
-export function AmountSheet({ from: fromProp, to: toProp, tx, balance, onClose }: Props) {
+export function AmountSheet({ from: fromProp = null, to: toProp = null, tx, balance, initialDate, freeFlow = false, onClose }: Props) {
+  const entities = useBudget((s) => s.entities)
+  const totals = useBudget((s) => s.totals)
+  const incomes = selectKind(entities, 'income')
+  const accounts = selectKind(entities, 'account')
+  const expenses = selectKind(entities, 'expense')
+  const canExpense = accounts.length > 0 && expenses.length > 0
+  const canTransfer = accounts.length >= 2
+  const canIncome = incomes.length > 0 && accounts.length > 0
+
+  const defaultFlow = (): FlowKind => (canExpense ? 'expense' : canTransfer ? 'transfer' : 'income')
+  const initialFlow = defaultFlow()
+
+  const pickPair = (kind: FlowKind, prevFrom?: string | null, prevTo?: string | null): [string | null, string | null] => {
+    if (kind === 'expense') {
+      const f = accounts.some((a) => a.id === prevFrom) ? prevFrom! : (accounts[0]?.id ?? null)
+      const t = expenses.some((e) => e.id === prevTo) ? prevTo! : (expenses[0]?.id ?? null)
+      return [f, t]
+    }
+    if (kind === 'transfer') {
+      const f = accounts.some((a) => a.id === prevFrom) ? prevFrom! : (accounts[0]?.id ?? null)
+      const t =
+        accounts.some((a) => a.id === prevTo && a.id !== f)
+          ? prevTo!
+          : (accounts.find((a) => a.id !== f)?.id ?? null)
+      return [f, t]
+    }
+    const f = incomes[0]?.id ?? null
+    const t = accounts.some((a) => a.id === prevFrom) ? prevFrom! : accounts.some((a) => a.id === prevTo) ? prevTo! : (accounts[0]?.id ?? null)
+    return [f, t]
+  }
+
+  const [flowKind, setFlowKind] = useState<FlowKind>(initialFlow)
   const [expr, setExpr] = useState(tx ? kopecksToInput(tx.amount_kopecks) : '')
-  const [date, setDate] = useState(tx?.occurred_at ?? todayISO())
+  const [date, setDate] = useState(tx?.occurred_at ?? initialDate ?? todayISO())
   const [comment, setComment] = useState(tx?.comment ?? '')
   const [confirmDelete, setConfirmDelete] = useState(false)
   // Keep the selected endpoints in the draft, alongside the amount, date and comment.
-  const [fromId, setFromId] = useState(fromProp?.id ?? null)
-  const [toId, setToId] = useState(toProp?.id ?? null)
-  const entities = useBudget((s) => s.entities)
+  const [initFrom, initTo] = freeFlow && !tx && !balance ? pickPair(initialFlow) : [fromProp?.id ?? null, toProp?.id ?? null]
+  const [fromId, setFromId] = useState<string | null>(initFrom)
+  const [toId, setToId] = useState<string | null>(initTo)
   const from = (fromId && entities[fromId]) || null
   const to = (toId && entities[toId]) || null
+  const [expectedFrom, expectedTo] = freeFlow && !tx && !balance ? flowKinds(flowKind) : [fromProp?.kind ?? 'account', toProp?.kind ?? 'account']
+  const sourceBalance = !tx && !balance && from?.kind === 'account' ? (totals[from.id] ?? 0) : 0
+  const canTakeAll = sourceBalance > 0 && sourceBalance <= MAX_KOPECKS
   const online = useOnline()
   const addTransaction = useBudget((s) => s.addTransaction)
   const updateTransaction = useBudget((s) => s.updateTransaction)
   const deleteTransaction = useBudget((s) => s.deleteTransaction)
+
+  const switchFlow = (next: FlowKind) => {
+    setFlowKind(next)
+    const [nf, nt] = pickPair(next, fromId, toId)
+    setFromId(nf)
+    setToId(nt)
+  }
 
   const amount = evalExpression(expr)
   const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(date)
@@ -64,20 +136,26 @@ export function AmountSheet({ from: fromProp, to: toProp, tx, balance, onClose }
   const moved = fromId !== (fromProp?.id ?? null) || toId !== (toProp?.id ?? null)
   const isTransfer = from?.kind === 'account' && to?.kind === 'account'
   const validSides = from && to
-    ? from.id !== to.id && from.kind === fromProp?.kind && to.kind === toProp?.kind && canFlow(from.kind, to.kind)
+    ? from.id !== to.id && from.kind === expectedFrom && to.kind === expectedTo && canFlow(from.kind, to.kind)
     : Boolean(tx && (from ?? to)?.kind === 'account' && (!fromId || !toId))
   const valid =
     dateOk && amount !== null && amount <= MAX_KOPECKS && (balance ? delta !== 0 : amount > 0 && validSides)
 
-  const isAdjustment = !balance && (from === null || to === null)
+  const isAdjustment = !freeFlow && !balance && (from === null || to === null)
   const account = balance?.account ?? (isAdjustment ? (from ?? to) : null)
-  const title = balance ? 'Баланс счёта' : isAdjustment ? ADJUSTMENT : flowLabel(from!.kind, to!.kind)
+  const title = balance
+    ? 'Баланс счёта'
+    : isAdjustment
+      ? ADJUSTMENT
+      : freeFlow
+        ? flowLabel(expectedFrom, expectedTo)
+        : flowLabel(from!.kind, to!.kind)
 
   // Keep each picker in its original section, even when editing a saved operation.
   const pick = (side: 'from' | 'to') => {
     const current = side === 'from' ? fromId : toId
     const opposite = side === 'from' ? toId : fromId
-    const kind = (side === 'from' ? fromProp : toProp)?.kind ?? 'account'
+    const kind = side === 'from' ? expectedFrom : expectedTo
     return Object.values(entities).filter(
       (e) => e.id === current || (!e.archived && e.id !== opposite && e.kind === kind),
     )
@@ -114,7 +192,7 @@ export function AmountSheet({ from: fromProp, to: toProp, tx, balance, onClose }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement ||
-        (e.target instanceof HTMLElement && e.target.closest('.date-block, .flow-swap'))) return
+        (e.target instanceof HTMLElement && e.target.closest('.date-block, .flow-swap, .all-amount-btn'))) return
       if (e.key === 'Enter') {
         e.preventDefault()
         submit()
@@ -132,11 +210,30 @@ export function AmountSheet({ from: fromProp, to: toProp, tx, balance, onClose }
 
   return (
     <Sheet title={title} subtitle={tx ? 'Изменение операции' : undefined} onClose={onClose}>
+      {freeFlow && !tx && !balance && (
+        <div className="segmented" role="tablist" aria-label="Тип операции">
+          <button type="button" role="tab" aria-selected={flowKind === 'expense'} className={flowKind === 'expense' ? 'on' : ''} disabled={!canExpense} onClick={() => switchFlow('expense')}>
+            Расход
+          </button>
+          <button type="button" role="tab" aria-selected={flowKind === 'transfer'} className={flowKind === 'transfer' ? 'on' : ''} disabled={!canTransfer} onClick={() => switchFlow('transfer')}>
+            Перевод
+          </button>
+          <button type="button" role="tab" aria-selected={flowKind === 'income'} className={flowKind === 'income' ? 'on' : ''} disabled={!canIncome} onClick={() => switchFlow('income')}>
+            Доход
+          </button>
+        </div>
+      )}
       {tx && isAdjustment ? (
-        <SidePicker label="Счёт" value={(fromId ?? toId)!} options={pick(fromId ? 'from' : 'to')} onChange={fromId ? setFromId : setToId} />
+        <SidePicker
+          label="Счёт"
+          value={(fromId ?? toId)!}
+          options={pick(fromId ? 'from' : 'to')}
+          amount={totals[(fromId ?? toId)!] ?? 0}
+          onChange={fromId ? setFromId : setToId}
+        />
       ) : !balance && from && to ? (
         <div className="inline">
-          <SidePicker label="Откуда" value={from.id} options={pick('from')} onChange={setFromId} />
+          <SidePicker label="Откуда" value={from.id} options={pick('from')} amount={totals[from.id] ?? 0} onChange={setFromId} />
           {isTransfer && !from.archived && !to.archived && (
             <button
               type="button"
@@ -147,7 +244,7 @@ export function AmountSheet({ from: fromProp, to: toProp, tx, balance, onClose }
               <ArrowLeftRight size={18} aria-hidden="true" />
             </button>
           )}
-          <SidePicker label="Куда" value={to.id} options={pick('to')} onChange={setToId} />
+          <SidePicker label="Куда" value={to.id} options={pick('to')} amount={totals[to.id] ?? 0} onChange={setToId} />
         </div>
       ) : account ? (
         <div className="flow">
@@ -172,7 +269,20 @@ export function AmountSheet({ from: fromProp, to: toProp, tx, balance, onClose }
       ) : null}
 
       <div className="display num" aria-live="polite">
-        <span className="expr">{hasOperator(expr) ? expr : balance ? 'Новый баланс' : ''}</span>
+        <div className="display-top">
+          {canTakeAll ? (
+            <button
+              type="button"
+              className={`all-amount-btn${amount === sourceBalance ? ' on' : ''}`}
+              onClick={() => setExpr(kopecksToInput(sourceBalance))}
+            >
+              Всё · {formatRub(sourceBalance)}
+            </button>
+          ) : (
+            <span />
+          )}
+          <span className="expr">{hasOperator(expr) ? expr : balance ? 'Новый баланс' : ''}</span>
+        </div>
         {amount !== null ? (
           <span className="value">{formatRub(amount)}</span>
         ) : (

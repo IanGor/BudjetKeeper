@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { Session } from '@supabase/supabase-js'
 import { errorText, supabase } from '../lib/supabase'
-import { emptyMonthlyBudget, type MonthlyBudget, type Distribution } from '../lib/monthlyBudget'
+import { emptyMonthlyBudget, nextMonth, type MonthlyBudget, type Distribution } from '../lib/monthlyBudget'
 import type { PulseReportData } from '../lib/pulse'
 import { applyTransaction, monthStart, type Totals } from '../lib/totals'
 import { readThroughDay } from '../lib/transactionDays'
@@ -51,6 +51,7 @@ interface BudgetState {
   setDistributionSource(id: string | null): Promise<boolean>
   distribute(id: string, source: string, allocations: Record<string, number>, date: string): Promise<Distribution | { rejected: true } | null>
   saveMonthlyPlan(month: string, limits: Record<string, number>): Promise<boolean>
+  saveCategoryPlan(id: string, amountKopecks: number | null): Promise<boolean>
   loadMembers(): Promise<void>
   showToast(message: string): void
   clearToast(): void
@@ -234,6 +235,19 @@ export const useBudget = create<BudgetState>((set, get) => {
       if (error) return fail(error)
       set({ monthlyBudget: { ...get().monthlyBudget, next_limits: limits, saved_at: new Date().toISOString() } })
       await get().loadMonthlyBudget()
+      return true
+    },
+
+    async saveCategoryPlan(id, amountKopecks) {
+      const month = get().month
+      const { error } = await supabase.rpc('save_category_limit', { p_entity: id, p_month: month, p_amount: amountKopecks })
+      if (error) return fail(error)
+      if (Object.hasOwn(get().monthlyBudget.next_limits, id)) {
+        const next = await supabase.rpc('save_category_limit', { p_entity: id, p_month: nextMonth(month), p_amount: amountKopecks })
+        if (next.error) return fail(next.error)
+      }
+      await get().loadMonthlyBudget()
+      get().bumpTx()
       return true
     },
 

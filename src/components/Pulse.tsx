@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Shield } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { formatAmount, formatInt, formatRub } from '../lib/money'
+import { useOnline } from '../hooks/useOnline'
+import { formatAmount, formatInt, formatRub, parseRub } from '../lib/money'
 import { withMonthlyLimits } from '../lib/monthlyBudget'
 import {
   categorySixMonths,
@@ -63,6 +64,8 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
   const totals = useBudget((s) => s.totals)
   const txVersion = useBudget((s) => s.txVersion)
   const fetchPulseReport = useBudget((s) => s.fetchPulseReport)
+  const saveCategoryPlan = useBudget((s) => s.saveCategoryPlan)
+  const online = useOnline()
 
   const [selectedMonth, setSelectedMonth] = useState(currentMonth)
   const [recentData, setRecentData] = useState<PulseReportData | null>(null)
@@ -75,6 +78,23 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
   const [chartMonth, setChartMonth] = useState(currentMonth)
   const [totalSheetOpen, setTotalSheetOpen] = useState(false)
   const [totalSheetMonth, setTotalSheetMonth] = useState(currentMonth)
+  const [planText, setPlanText] = useState('')
+  const [planBusy, setPlanBusy] = useState(false)
+  const [planSaved, setPlanSaved] = useState(false)
+
+  const chartCatEntity = chartCatId ? entities[chartCatId] : undefined
+  const chartCatLivePlan = chartCatEntity?.plan_kopecks ?? null
+
+  useEffect(() => {
+    setPlanText(chartCatLivePlan != null ? String(chartCatLivePlan / 100) : '')
+    setPlanSaved(false)
+  }, [chartCatId, chartCatLivePlan])
+
+  useEffect(() => {
+    if (!planSaved) return
+    const t = window.setTimeout(() => setPlanSaved(false), 2000)
+    return () => window.clearTimeout(t)
+  }, [planSaved])
 
   // Follow rollover when the user was viewing a future month or right across midnight.
   useEffect(() => {
@@ -467,6 +487,55 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
             ) : (
               <TwoColorLegend />
             )}
+
+            {!chartCat.archived && (() => {
+              const parsedPlan = planText.trim() === '' ? null : parseRub(planText)
+              const planInvalid = planText.trim() !== '' && parsedPlan === null
+              const planUnchanged = !planInvalid && parsedPlan === chartCatLivePlan
+              const submitPlan = async () => {
+                if (!online || planBusy || planInvalid || planUnchanged) return
+                setPlanBusy(true)
+                const ok = await saveCategoryPlan(chartCat.id, parsedPlan)
+                setPlanBusy(false)
+                if (ok) setPlanSaved(true)
+              }
+              return (
+                <form
+                  className="pulse-plan-form"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void submitPlan()
+                  }}
+                >
+                  <div className="pulse-plan-head">
+                    <label htmlFor={`pulse-plan-${chartCat.id}`}>План на месяц, ₽</label>
+                    {planSaved && <span className="pulse-plan-saved">Сохранено</span>}
+                  </div>
+                  <div className="inline">
+                    <input
+                      id={`pulse-plan-${chartCat.id}`}
+                      className="input num"
+                      inputMode="decimal"
+                      aria-label="План на месяц, ₽"
+                      placeholder="без плана"
+                      value={planText}
+                      onChange={(e) => {
+                        setPlanText(e.target.value)
+                        if (planSaved) setPlanSaved(false)
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      className="btn secondary small"
+                      disabled={!online || planBusy || planInvalid || planUnchanged}
+                    >
+                      {planBusy ? '…' : 'Сохранить'}
+                    </button>
+                  </div>
+                  {planInvalid && <span className="error">Введите сумму, например 25000</span>}
+                </form>
+              )
+            })()}
 
             <div className="pulse-sheet-label num">
               {selParts.name} · {formatRub(sel.total)}

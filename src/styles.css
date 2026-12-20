@@ -1132,6 +1132,100 @@ button.list-row:active { background: var(--surface-2); }
 @media (prefers-reduced-motion: reduce) {
   .pulse-seg, .pulse-summary, .pulse-bar-stack { transition: none; }
 }
+
+/* ------------------------------------------------------------ AmountSheet balances & Pulse inline plan */
+
+.field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.field-head label {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--section);
+}
+.field-amt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.field-amt.neg { color: var(--error); }
+
+.display-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  margin-bottom: 2px;
+}
+.all-amount-btn {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--accent);
+  background: var(--surface-2);
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+.all-amount-btn:active { background: var(--surface-press); }
+.all-amount-btn.on { color: var(--on-accent); background: var(--accent); }
+
+.pulse-plan-form {
+  margin: 4px 0 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.pulse-plan-form .input {
+  background: var(--surface);
+  height: 40px;
+}
+.pulse-plan-form .inline { align-items: center; }
+.pulse-plan-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.pulse-plan-head label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--section);
+}
+.pulse-plan-saved {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--success);
+}
+
+.feed-add { margin-left: auto; background: var(--surface-2); }
+.transaction-day-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.day-add-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--accent);
+  transition: transform 0.12s var(--ease-out), background-color 0.15s;
+}
+.day-add-btn:active { transform: scale(0.92); background: var(--surface-press); }
 .cal-day.on:active { background: var(--accent-press); }
 .monthly-budget .link { color: var(--section); }
 .monthly-budget .btn:not(.secondary) { background: var(--section); }

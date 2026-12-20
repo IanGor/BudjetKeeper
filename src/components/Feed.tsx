@@ -1,6 +1,7 @@
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatRub } from '../lib/money'
+import { todayISO } from '../lib/totals'
 import { transactionDirection } from '../lib/transactionDays'
 import type { Transaction } from '../lib/types'
 import { useBudget } from '../store/budget'
@@ -20,6 +21,7 @@ export function Feed({ onClose }: { onClose(): void }) {
   const [rows, setRows] = useState<Transaction[] | null>(null)
   const [more, setMore] = useState(true)
   const [editing, setEditing] = useState<Transaction | null>(null)
+  const [addingDate, setAddingDate] = useState<string | null>(null)
   const loading = useRef(false)
   const loaded = useRef(0)
   const sentinel = useRef<HTMLDivElement>(null)
@@ -53,6 +55,10 @@ export function Feed({ onClose }: { onClose(): void }) {
     return () => io.disconnect()
   }, [more, rows, load])
 
+  if (addingDate !== null) {
+    return <AmountSheet freeFlow initialDate={addingDate} onClose={() => setAddingDate(null)} />
+  }
+
   if (editing) {
     const from = editing.from_id ? entities[editing.from_id] : null
     const to = editing.to_id ? entities[editing.to_id] : null
@@ -73,6 +79,9 @@ export function Feed({ onClose }: { onClose(): void }) {
           <ChevronLeft size={22} />
         </button>
         <h2>Все операции</h2>
+        <button type="button" className="icon-btn feed-add" aria-label="Добавить операцию" onClick={() => setAddingDate(todayISO())}>
+          <Plus size={20} />
+        </button>
       </header>
       <div className="feed-scroll">
         {rows === null ? (
@@ -83,6 +92,7 @@ export function Feed({ onClose }: { onClose(): void }) {
           <TransactionDays
             rows={rows}
             entities={entities}
+            onAddDay={setAddingDate}
             renderRow={(tx) => {
               const sign = direction(tx)
               const note = [author(tx.created_by), tx.comment].filter(Boolean).join(' · ')
