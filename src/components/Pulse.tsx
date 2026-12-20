@@ -8,7 +8,6 @@ import {
   formatCompactRub,
   formatMonthParts,
   shiftMonth,
-  splitPercents,
   summarizePulseMonth,
   totalSixMonths,
   type PulseReportData,
@@ -180,9 +179,6 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
   const isOverPlan = Boolean(summary && summary.planned > 0 && summary.spent > summary.planned)
   const maxSum = summary ? Math.max(summary.planned, summary.spent, 1) : 1
   const pctElapsed = summary ? Math.round(summary.elapsed * 100) : 0
-  const { regularPct, cushionPct } = summary
-    ? splitPercents(summary.regularTotal, summary.cushionTotal)
-    : { regularPct: 0, cushionPct: 0 }
 
   const catSeries = chartCatId && recentData ? categorySixMonths(recentData, chartCatId, entities) : []
   const chartCat = chartCatId ? entities[chartCatId] : undefined
@@ -302,25 +298,6 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
                   className="pulse-bar-today"
                   style={{ left: `${(Math.min(summary.planned * summary.elapsed, maxSum) / maxSum) * 100}%` }}
                 />
-              )}
-            </div>
-
-            <div className="pulse-bar-scale num">
-              <span>
-                {summary.spent > 0 ? `Основные ${regularPct}% · Копилки ${cushionPct}%` : 'Трат пока нет'}
-              </span>
-              {summary.planned > 0 && (
-                <span>
-                  {isOverPlan ? (
-                    <>
-                      План 100% · <strong className="over">Факт {pctPlan}%</strong>
-                    </>
-                  ) : (
-                    <>
-                      Факт {pctPlan}% · План 100%
-                    </>
-                  )}
-                </span>
               )}
             </div>
 

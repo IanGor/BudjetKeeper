@@ -5,7 +5,6 @@ import {
   formatCompactRub,
   formatMonthParts,
   shiftMonth,
-  splitPercents,
   summarizePulseMonth,
   totalSixMonths,
   type PulseReportData,
@@ -41,14 +40,6 @@ describe('pulse helpers', () => {
     expect(formatCompactRub(6150000)).toBe('61,5к')
     expect(formatCompactRub(8000000)).toBe('80к')
     expect(formatCompactRub(85000)).toBe('850')
-  })
-
-  it('splits regular vs cushion percentages summing to 100 without hiding tiny cushion spends', () => {
-    expect(splitPercents(0, 0)).toEqual({ regularPct: 0, cushionPct: 0 })
-    expect(splitPercents(320000, 0)).toEqual({ regularPct: 100, cushionPct: 0 })
-    expect(splitPercents(320000, 30000)).toEqual({ regularPct: 91, cushionPct: 9 })
-    expect(splitPercents(999900, 100)).toEqual({ regularPct: 99, cushionPct: 1 })
-    expect(splitPercents(0, 50000)).toEqual({ regularPct: 0, cushionPct: 100 })
   })
 
   it('classifies account roles per category', () => {

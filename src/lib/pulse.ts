@@ -123,16 +123,6 @@ export function formatCompactRub(kopecks: number): string {
   return String(rub)
 }
 
-/** Integer share of regular vs cushion spending that always sums to 100 when total > 0. */
-export function splitPercents(regular: number, cushion: number): { regularPct: number; cushionPct: number } {
-  const total = regular + cushion
-  if (total <= 0) return { regularPct: 0, cushionPct: 0 }
-  if (cushion <= 0) return { regularPct: 100, cushionPct: 0 }
-  if (regular <= 0) return { regularPct: 0, cushionPct: 100 }
-  const cushionPct = Math.min(99, Math.max(1, Math.round((cushion / total) * 100)))
-  return { regularPct: 100 - cushionPct, cushionPct }
-}
-
 export function monthElapsedInfo(month: string, now = new Date()) {
   const y = Number(month.slice(0, 4))
   const m = Number(month.slice(5, 7)) - 1

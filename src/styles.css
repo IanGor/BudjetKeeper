@@ -936,7 +936,7 @@ button.list-row:active { background: var(--surface-2); }
   border-radius: 999px;
   background: var(--surface);
 }
-.pulse-summary-bar { margin: 10px 0 6px; }
+.pulse-summary-bar { margin: 10px 0 11px; }
 .pulse-cat-bar { height: 8px; background: var(--surface-2); }
 .pulse-bar-inner {
   position: absolute;
@@ -971,18 +971,6 @@ button.list-row:active { background: var(--surface-2); }
   opacity: 0.4;
   pointer-events: none;
 }
-
-.pulse-bar-scale {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 4px 10px;
-  margin-bottom: 10px;
-  font-size: 11px;
-  color: var(--muted);
-}
-.pulse-bar-scale strong.over { color: var(--over); font-weight: 700; }
 
 .pulse-summary-subrow {
   display: flex;
