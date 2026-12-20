@@ -63,3 +63,24 @@ export function adjustmentFor(
     ? { from_id: null, to_id: accountId, amount_kopecks: diff }
     : { from_id: accountId, to_id: null, amount_kopecks: -diff }
 }
+
+/**
+ * Sums shown on the board header and plan bar.
+ * Archived entities keep their historical money in incomeSum/expenseSum/balance,
+ * while only active expense categories contribute to the current monthly plan.
+ */
+export function boardTotals(entities: Record<string, Entity>, totals: Totals) {
+  let incomeSum = 0
+  let expenseSum = 0
+  let balance = 0
+  let planned = 0
+  for (const e of Object.values(entities)) {
+    const t = totals[e.id] ?? 0
+    if (e.kind === 'income') incomeSum += t
+    else if (e.kind === 'expense') {
+      expenseSum += t
+      if (!e.archived) planned += e.plan_kopecks ?? 0
+    } else if (e.in_balance !== false) balance += t
+  }
+  return { incomeSum, expenseSum, balance, planned }
+}

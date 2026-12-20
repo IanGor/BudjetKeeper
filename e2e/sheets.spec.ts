@@ -1,7 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { backgroundAlpha, clippedText, overlaps, textBoxes, viewportOverflow } from './layout'
-import { restoreRoundup } from './seed'
 
 async function sheetIsClean(page: Page) {
   const sheet = page.getByRole('dialog')
@@ -167,132 +166,7 @@ test('edit mode: long press, then Done', async ({ board: page }) => {
   await expect(page.locator('.board.editing')).toHaveCount(0)
 })
 
-test('a spending is rounded up to 10 ₽, the difference goes to the round-up account', async ({ board: page }) => {
-  // the seeded budget is shared by all device projects, so compare with what was there;
-  // «Еда в городе» is over its plan already and no other test counts its operations
-  const amount = (name: string) => page.locator('[data-entity-id]', { hasText: name }).first().locator('.coin-amount')
-  const read = async (name: string) => Number((await amount(name).textContent())!.replace(/[^\d−]/g, '').replace('−', '-'))
-  const before = { from: await read('Этот месяц'), category: await read('Еда в городе'), roundup: await read('Подушка') }
-
-  await dragCoin(page, 'Этот месяц', 'Еда в городе')
-  const sheet = page.getByRole('dialog')
-  for (const k of ['1', '4', '3', '3']) await sheet.getByRole('button', { name: k, exact: true }).click()
-  // before saving, the sheet tells where the round-up goes
-  await expect(sheet.locator('.delta.roundup')).toHaveText(/С «Этот месяц» спишется 1\s440\s₽ · 7\s₽ → «Подушка»/)
-  await sheetIsClean(page)
-  const done = sheet.getByRole('button', { name: 'Готово' })
-  await expect(done).toBeInViewport({ ratio: 1 })
-  await done.click()
-  await expect(sheet).toBeHidden()
-
-  // the category gets the real price, the account pays the rounded sum
-  await expect.poll(() => read('Еда в городе')).toBe(before.category + 1433)
-  await expect.poll(() => read('Этот месяц')).toBe(before.from - 1440)
-  await expect.poll(() => read('Подушка')).toBe(before.roundup + 7)
-
-  // a round sum adds nothing
-  await dragCoin(page, 'Этот месяц', 'Еда в городе')
-  for (const k of ['5', '0']) await sheet.getByRole('button', { name: k, exact: true }).click()
-  await expect(sheet.locator('.delta.roundup')).toHaveCount(0)
-  await sheet.getByRole('button', { name: 'Готово' }).click()
-  await expect.poll(() => read('Подушка')).toBe(before.roundup + 7)
-  await expect.poll(() => read('Этот месяц')).toBe(before.from - 1490)
-
-  // rounding can be switched off for one operation
-  await dragCoin(page, 'Этот месяц', 'Еда в городе')
-  for (const k of ['1', '5']) await sheet.getByRole('button', { name: k, exact: true }).click()
-  await sheet.getByRole('button', { name: 'Не округлять' }).click()
-  await expect(sheet.locator('.delta.roundup > span')).toHaveText('Без округления')
-  await sheetIsClean(page)
-  await sheet.getByRole('button', { name: 'Готово' }).click()
-  await expect.poll(() => read('Этот месяц')).toBe(before.from - 1505)
-  await expect.poll(() => read('Подушка')).toBe(before.roundup + 7)
-})
-
-test('round-up settings are a screen of their own inside the settings', async ({ board: page }) => {
-  await page.getByRole('button', { name: 'Настройки', exact: true }).click()
-  const sheet = page.getByRole('dialog')
-  // the settings list shows only a summary line
-  const row = sheet.getByRole('button', { name: /Округление/ })
-  await expect(row).toContainText('до 10 ₽')
-  await expect(sheet.getByLabel('Разница приходит на счёт')).toHaveCount(0)
-
-  await row.click()
-  await expect(sheet.getByRole('heading', { name: 'Округление' })).toBeVisible()
-  await sheetIsClean(page)
-  await expect(sheet.getByRole('radio', { name: 'до 10 ₽' })).toBeChecked()
-
-  // an account added to the exceptions shows up in the list and can be removed
-  await sheet.getByLabel('Не округлять траты со счетов: добавить').selectOption({ label: 'Бэйбик' })
-  await expect(sheet.locator('.list-row', { hasText: 'Бэйбик' })).toHaveCount(1)
-  await sheet.getByRole('button', { name: 'Убрать «Бэйбик»' }).click()
-  await expect(sheet.locator('.list-row', { hasText: 'Бэйбик' })).toHaveCount(0)
-
-  await sheet.getByRole('button', { name: 'Назад к настройкам' }).click()
-  await expect(sheet.getByRole('heading', { name: 'Настройки' })).toBeVisible()
-})
-
-test.describe('household round-up switch', () => {
-test.afterEach(async () => { await restoreRoundup() })
-test('the household switch hides rounding and preserves its settings', async ({ board: page }) => {
-  const sheet = page.getByRole('dialog')
-  await page.getByRole('button', { name: 'Настройки', exact: true }).click()
-  await sheet.getByRole('button', { name: /Округление/ }).click()
-  const toggle = sheet.getByRole('switch', { name: /Округление/ })
-  await expect(toggle).toBeChecked()
-  const account = await sheet.getByLabel('Разница приходит на счёт').inputValue()
-  await toggle.uncheck()
-  await expect(sheet.getByLabel('Разница приходит на счёт')).toHaveCount(0)
-  await sheet.getByRole('button', { name: 'Назад к настройкам' }).click()
-  await expect(sheet.getByRole('button', { name: /Округление/ })).toContainText('Выключено')
-  await page.keyboard.press('Escape')
-  await expect(sheet).toBeHidden()
-  await dragCoin(page, 'Этот месяц', 'Еда в городе')
-  for (const k of ['1', '5']) await sheet.getByRole('button', { name: k, exact: true }).click()
-  await expect(sheet.locator('.delta.roundup')).toHaveCount(0)
-  await page.keyboard.press('Escape')
-  await expect(sheet).toBeHidden()
-  await page.getByRole('button', { name: 'Настройки', exact: true }).click()
-  await sheet.getByRole('button', { name: /Округление/ }).click()
-  await toggle.check()
-  await expect(sheet.getByLabel('Разница приходит на счёт')).toHaveValue(account)
-})
-})
-
-test('a category left out of rounding, transfers and income are never rounded', async ({ board: page }) => {
-  const sheet = page.getByRole('dialog')
-  const type = async (keys: string[]) => {
-    for (const k of keys) await sheet.getByRole('button', { name: k, exact: true }).click()
-  }
-
-  // transfer between accounts: no round-up line (income is covered by the rules unit test)
-  await dragCoin(page, 'Этот месяц', 'Бэйбик')
-  await type(['1', '3'])
-  await expect(sheet.locator('.delta.roundup')).toHaveCount(0)
-  await page.keyboard.press('Escape')
-  await expect(sheet).toBeHidden()
-
-  // spending on a category from the exceptions
-  await page.getByRole('button', { name: 'Настройки', exact: true }).click()
-  await sheet.getByRole('button', { name: /Округление/ }).click()
-  await sheet.getByLabel('Не округлять траты на категории: добавить').selectOption({ label: 'Еда в городе' })
-  await page.keyboard.press('Escape')
-  await expect(sheet).toBeHidden()
-  await dragCoin(page, 'Этот месяц', 'Еда в городе')
-  await type(['1', '3'])
-  await expect(sheet.locator('.delta.roundup')).toHaveCount(0)
-  await page.keyboard.press('Escape')
-  await expect(sheet).toBeHidden()
-
-  // restore the shared budget
-  await page.getByRole('button', { name: 'Настройки', exact: true }).click()
-  await sheet.getByRole('button', { name: /Округление/ }).click()
-  await sheet.getByRole('button', { name: 'Убрать «Еда в городе»' }).click()
-  await expect(sheet.locator('.list-row', { hasText: 'Еда в городе' })).toHaveCount(0)
-})
-
-test('the feed lists all operations by day, newest first, with the time and the round-up', async ({ board: page }) => {
-  // a spending with a round-up, so the feed has one to show
+test('the feed lists all operations by day, newest first, with the time', async ({ board: page }) => {
   await dragCoin(page, 'Этот месяц', 'Еда в городе')
   const sheet = page.getByRole('dialog')
   for (const k of ['1', '4', '3', '3']) await sheet.getByRole('button', { name: k, exact: true }).click()
@@ -310,9 +184,6 @@ test('the feed lists all operations by day, newest first, with the time and the 
   await expect(first.locator('time')).toHaveText(/^\d{2}:\d{2}$/)
   await expect(first.locator('.feed-flow')).toContainText('Этот месяц → Еда в городе')
   await expect(first.locator('.feed-amt')).toHaveText(/−1\s433/)
-  await expect(first.locator('.feed-round')).toContainText(/Округление \+7\s₽ → Подушка/)
-  // a round-up is not a row of its own
-  await expect(feed.locator('.feed-row', { hasText: 'Этот месяц → Подушка' })).toHaveCount(0)
   expect(await viewportOverflow(page)).toBeLessThanOrEqual(0)
 
   // Dates are unique and ordered newest first.

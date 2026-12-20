@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adjustmentFor, applyTransaction, inMonth, monthStart, msToNextMonth, todayISO } from './totals'
+import { adjustmentFor, applyTransaction, boardTotals, inMonth, monthStart, msToNextMonth, todayISO } from './totals'
 import type { Entity, EntityKind } from './types'
 
 const ent = (id: string, kind: EntityKind) => ({ id, kind }) as Entity
@@ -76,5 +76,45 @@ describe('adjustmentFor', () => {
   })
   it('returns null when the balance is unchanged', () => {
     expect(adjustmentFor('card', 700, 700)).toBeNull()
+  })
+})
+
+describe('boardTotals', () => {
+  const mk = (id: string, kind: EntityKind, opts: Partial<Entity> = {}): Entity => ({
+    id,
+    kind,
+    archived: false,
+    in_balance: true,
+    plan_kopecks: null,
+    ...opts,
+  }) as Entity
+
+  it('keeps archived income, expense, and in-balance accounts in sums while excluding archived plans', () => {
+    const map = {
+      sal: mk('sal', 'income'),
+      oldSal: mk('oldSal', 'income', { archived: true }),
+      card: mk('card', 'account'),
+      oldCard: mk('oldCard', 'account', { archived: true }),
+      save: mk('save', 'account', { in_balance: false }),
+      oldSave: mk('oldSave', 'account', { archived: true, in_balance: false }),
+      food: mk('food', 'expense', { plan_kopecks: 5000 }),
+      oldFood: mk('oldFood', 'expense', { archived: true, plan_kopecks: 9000 }),
+    }
+    const sums = boardTotals(map, {
+      sal: 10000,
+      oldSal: 3000,
+      card: 4000,
+      oldCard: 1500,
+      save: 99999,
+      oldSave: 7777,
+      food: 2000,
+      oldFood: 1200,
+    })
+    expect(sums).toEqual({
+      incomeSum: 13000,
+      expenseSum: 3200,
+      balance: 5500,
+      planned: 5000,
+    })
   })
 })

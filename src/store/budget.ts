@@ -2,9 +2,10 @@ import { create } from 'zustand'
 import type { Session } from '@supabase/supabase-js'
 import { errorText, supabase } from '../lib/supabase'
 import { emptyMonthlyBudget, type MonthlyBudget, type Distribution } from '../lib/monthlyBudget'
+import type { PulseReportData } from '../lib/pulse'
 import { applyTransaction, monthStart, type Totals } from '../lib/totals'
 import { readThroughDay } from '../lib/transactionDays'
-import type { Entity, EntityKind, Household, Member, RoundupSettings, Transaction } from '../lib/types'
+import type { Entity, EntityKind, Household, Member, Transaction } from '../lib/types'
 
 type Status = 'loading' | 'failed' | 'signedOut' | 'onboarding' | 'ready'
 
@@ -15,12 +16,10 @@ export interface EntityInput {
   color: string
   plan_kopecks: number | null
   in_balance?: boolean
+  default_account_id?: string | null
 }
 
 export interface TransactionInput {
-  /** set when a round-up has to point to this operation in the same request */
-  id?: string
-  roundup_of?: string
   from_id: string | null
   to_id: string | null
   amount_kopecks: number
@@ -62,25 +61,20 @@ interface BudgetState {
   reorder(ids: string[]): Promise<boolean>
 
   addTransaction(input: TransactionInput): Promise<boolean>
-  /** several operations in one request: all are saved or none */
-  addTransactions(inputs: TransactionInput[]): Promise<boolean>
-  /** saves round-up settings: the collecting account (null stops them), the step, the exceptions */
-  setRoundup(patch: Partial<RoundupSettings>): Promise<boolean>
   updateTransaction(old: Transaction, patch: Partial<TransactionInput>): Promise<boolean>
   deleteTransaction(tx: Transaction): Promise<boolean>
   fetchTransactions(entityId: string): Promise<Transaction[]>
-  /**
-   * A page of the feed of all operations, newest first. Round-ups are not rows of their
-   * own: each comes back under the spending it belongs to (`roundups[spending.id]`).
-   */
-  fetchFeed(offset: number, limit: number): Promise<{ rows: Transaction[]; hasMore: boolean; roundups: Record<string, Transaction> } | null>
+  /** A page of the feed of all operations, newest first. */
+  fetchFeed(offset: number, limit: number): Promise<{ rows: Transaction[]; hasMore: boolean } | null>
+  /** Aggregated account→expense report for `months` ending at `month`. */
+  fetchPulseReport(month: string, months?: number): Promise<PulseReportData | null>
 
   upsertEntityLocal(entity: Entity): void
   removeEntityLocal(id: string): void
   bumpTx(): void
 }
 
-const TX_COLUMNS = 'id, household_id, from_id, to_id, amount_kopecks, comment, occurred_at, roundup_of, created_by, created_at'
+const TX_COLUMNS = 'id, household_id, from_id, to_id, amount_kopecks, comment, occurred_at, created_by, created_at'
 
 let refreshing: Promise<void> | null = null
 let refreshAgain = false
@@ -152,7 +146,7 @@ export const useBudget = create<BudgetState>((set, get) => {
 
         const hid = me.household_id as string
         const [h, members, entities, totals, monthly] = await Promise.all([
-          supabase.from('households').select('id, name, invite_code, max_members, roundup_enabled, roundup_account_id, roundup_step, roundup_skip_from, roundup_skip_to, distribution_source_id').eq('id', hid).single(),
+          supabase.from('households').select('id, name, invite_code, max_members, distribution_source_id').eq('id', hid).single(),
           supabase.from('household_members').select('household_id, user_id, display_name').eq('household_id', hid),
           supabase.from('entities').select('*').eq('household_id', hid).order('position'),
           supabase.rpc('entity_totals', { p_month: month }),
@@ -312,35 +306,19 @@ export const useBudget = create<BudgetState>((set, get) => {
       return true
     },
 
-    addTransaction(input) {
-      return get().addTransactions([input])
-    },
-
-    async addTransactions(inputs) {
+    async addTransaction(input) {
       const { household, month } = get()
-      if (!household || inputs.length === 0) return false
+      if (!household) return false
       const apply = (sign: 1 | -1) =>
-        set({ totals: inputs.reduce((t, input) => applyTransaction(t, get().entities, input, month, sign), get().totals) })
+        set({ totals: applyTransaction(get().totals, get().entities, input, month, sign) })
       apply(1)
-      const { error } = await supabase.from('transactions').insert(inputs.map((input) => ({ ...input, id: input.id ?? crypto.randomUUID(), household_id: household.id })))
+      const { error } = await supabase.from('transactions').insert({ ...input, id: crypto.randomUUID(), household_id: household.id })
       if (error) {
         apply(-1)
         return fail(error)
       }
       get().bumpTx()
       void get().refreshTotals()
-      return true
-    },
-
-    async setRoundup(patch) {
-      const household = get().household
-      if (!household) return false
-      set({ household: { ...household, ...patch } })
-      const { error } = await supabase.from('households').update(patch).eq('id', household.id)
-      if (error) {
-        set({ household })
-        return fail(error)
-      }
       return true
     },
 
@@ -362,12 +340,8 @@ export const useBudget = create<BudgetState>((set, get) => {
 
     async deleteTransaction(tx) {
       const { month } = get()
-      // the round-up of a spending goes with it (the database deletes it by the link)
-      const { data: linked, error: linkError } = await supabase.from('transactions').select(TX_COLUMNS).eq('roundup_of', tx.id)
-      if (linkError) return fail(linkError)
-      const gone = [tx, ...((linked ?? []) as Transaction[])]
       const apply = (sign: 1 | -1) =>
-        set({ totals: gone.reduce((t, x) => applyTransaction(t, get().entities, x, month, sign), get().totals) })
+        set({ totals: applyTransaction(get().totals, get().entities, tx, month, sign) })
       apply(-1)
       const { error } = await supabase.from('transactions').delete().eq('id', tx.id)
       if (error) {
@@ -399,11 +373,10 @@ export const useBudget = create<BudgetState>((set, get) => {
     },
 
     async fetchFeed(offset, limit) {
-      const page = await readThroughDay(offset, limit, async (start, size) => {
+      return readThroughDay(offset, limit, async (start, size) => {
         const { data, error } = await supabase
           .from('transactions')
           .select(TX_COLUMNS)
-          .is('roundup_of', null)
           .order('occurred_at', { ascending: false })
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
@@ -414,20 +387,23 @@ export const useBudget = create<BudgetState>((set, get) => {
         }
         return data as Transaction[]
       })
-      if (!page) return null
-      const roundups: Record<string, Transaction> = {}
-      for (let i = 0; i < page.rows.length; i += 50) {
-        const { data: linked, error: linkError } = await supabase
-          .from('transactions')
-          .select(TX_COLUMNS)
-          .in('roundup_of', page.rows.slice(i, i + 50).map((r) => r.id))
-        if (linkError) {
-          fail(linkError)
-          return null
-        }
-        for (const r of linked as Transaction[]) if (r.roundup_of) roundups[r.roundup_of] = r
+    },
+
+    async fetchPulseReport(month, months = 6) {
+      const { data, error } = await supabase.rpc('pulse_report', { p_month: month, p_months: months })
+      if (error) {
+        fail(error)
+        return null
       }
-      return { ...page, roundups }
+      const raw = (data ?? {}) as Partial<PulseReportData>
+      return {
+        months: Array.isArray(raw.months) ? raw.months : [],
+        earliest_month: raw.earliest_month ?? null,
+        spending: Array.isArray(raw.spending)
+          ? raw.spending.map((r) => ({ ...r, amount_kopecks: Number(r.amount_kopecks) }))
+          : [],
+        plans: raw.plans ?? {},
+      }
     },
 
     upsertEntityLocal(entity) {

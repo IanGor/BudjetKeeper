@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { distributionSummary, nextMonth, withMonthlyLimits } from './monthlyBudget'
 import type { Entity } from './types'
-const entity = (id: string, in_balance = true): Entity => ({ id, in_balance, kind: 'account', household_id: 'h', name: id, icon: 'wallet', color: '#fff', plan_kopecks: null, archived: false, position: 0, created_at: '' })
+const entity = (id: string, in_balance = true): Entity => ({ id, in_balance, default_account_id: null, kind: 'account', household_id: 'h', name: id, icon: 'wallet', color: '#fff', plan_kopecks: null, archived: false, position: 0, created_at: '' })
 const entities = { source: entity('source'), regular: entity('regular'), savings: entity('savings', false) }
 describe('monthly planning', () => {
   it('handles the calendar year boundary', () => expect(nextMonth('2026-12-01')).toBe('2027-01-01'))

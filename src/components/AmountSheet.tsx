@@ -4,7 +4,7 @@ import { useOnline } from '../hooks/useOnline'
 import { hasOperator, kopecksToInput, pressKey, type Key } from '../lib/keypad'
 import { evalExpression, formatRub, MAX_KOPECKS } from '../lib/money'
 import { celebrateDrop } from '../lib/celebrate'
-import { canFlow, flowLabel, roundupApplies, roundUpExtra } from '../lib/rules'
+import { canFlow, flowLabel } from '../lib/rules'
 import { adjustmentFor, todayISO } from '../lib/totals'
 import type { Entity, Transaction } from '../lib/types'
 import { useBudget } from '../store/budget'
@@ -26,7 +26,6 @@ interface Props {
 const KEYS: Key[] = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '.', '0', 'back', '+']
 const KEYBOARD: Record<string, Key> = { '.': '.', ',': '.', '+': '+', '-': '−', '*': '×', '/': '÷', Backspace: 'back' }
 const ADJUSTMENT = 'Корректировка'
-const ROUNDUP = 'Округление'
 
 function SidePicker({ label, value, options, onChange }: { label: string; value: string; options: Entity[]; onChange(id: string): void }) {
   return (
@@ -54,13 +53,8 @@ export function AmountSheet({ from: fromProp, to: toProp, tx, balance, onClose }
   const entities = useBudget((s) => s.entities)
   const from = (fromId && entities[fromId]) || null
   const to = (toId && entities[toId]) || null
-  // rounding up is on whenever the round-up account allows it; this switches it off once
-  const [noRoundup, setNoRoundup] = useState(false)
   const online = useOnline()
   const addTransaction = useBudget((s) => s.addTransaction)
-  const addTransactions = useBudget((s) => s.addTransactions)
-  const household = useBudget((s) => s.household)
-  const roundupAccount = useBudget((s) => (s.household?.roundup_account_id ? s.entities[s.household.roundup_account_id] : undefined))
   const updateTransaction = useBudget((s) => s.updateTransaction)
   const deleteTransaction = useBudget((s) => s.deleteTransaction)
 
@@ -74,15 +68,6 @@ export function AmountSheet({ from: fromProp, to: toProp, tx, balance, onClose }
     : Boolean(tx && (from ?? to)?.kind === 'account' && (!fromId || !toId))
   const valid =
     dateOk && amount !== null && amount <= MAX_KOPECKS && (balance ? delta !== 0 : amount > 0 && validSides)
-
-  // a new spending or transfer from an account is rounded up to the step of the
-  // settings: the target gets the real sum, the difference goes to the round-up account
-  const roundup =
-    !tx && !balance && household && from && to && roundupAccount && !roundupAccount.archived && roundupApplies(household, from, to)
-      ? roundupAccount
-      : null
-  const roundable = roundup && amount !== null ? roundUpExtra(amount, household!.roundup_step) : 0
-  const extra = noRoundup ? 0 : roundable
 
   const isAdjustment = !balance && (from === null || to === null)
   const account = balance?.account ?? (isAdjustment ? (from ?? to) : null)
@@ -109,14 +94,8 @@ export function AmountSheet({ from: fromProp, to: toProp, tx, balance, onClose }
     } else if (tx) {
       void updateTransaction(tx, { amount_kopecks: amount, occurred_at: date, comment: note, ...(moved && { from_id: fromId, to_id: toId }) })
     } else {
-      const id = crypto.randomUUID()
-      const spending = { id, from_id: from!.id, to_id: to!.id, amount_kopecks: amount, occurred_at: date, comment: note }
       if (to!.kind === 'expense') celebrateDrop(to!.id)
-      void addTransactions(
-        roundup && extra > 0
-          ? [spending, { from_id: from!.id, to_id: roundup.id, amount_kopecks: extra, occurred_at: date, comment: ROUNDUP, roundup_of: id }]
-          : [spending],
-      )
+      void addTransaction({ from_id: from!.id, to_id: to!.id, amount_kopecks: amount, occurred_at: date, comment: note })
     }
     onClose()
   }
@@ -198,18 +177,6 @@ export function AmountSheet({ from: fromProp, to: toProp, tx, balance, onClose }
           <span className="value">{formatRub(amount)}</span>
         ) : (
           <span className="placeholder">{formatRub(balance ? balance.current : 0)}</span>
-        )}
-        {roundup && roundable > 0 && amount !== null && (
-          <span className="delta roundup">
-            <span>
-              {noRoundup
-                ? 'Без округления'
-                : `С «${from!.name}» спишется ${formatRub(amount + extra)} · ${formatRub(extra)} → «${roundup.name}»`}
-            </span>
-            <button type="button" className="roundup-toggle" aria-pressed={noRoundup} onClick={() => setNoRoundup((t) => !t)}>
-              Не округлять
-            </button>
-          </span>
         )}
         {balance && amount !== null && (
           <span className={`delta${delta < 0 ? ' neg' : ''}`}>

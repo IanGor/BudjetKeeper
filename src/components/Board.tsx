@@ -7,6 +7,7 @@ import { useMonthRollover } from '../hooks/useMonthRollover'
 import { useRealtime } from '../hooks/useRealtime'
 import { withMonthlyLimits } from '../lib/monthlyBudget'
 import { formatRub } from '../lib/money'
+import { boardTotals } from '../lib/totals'
 import type { Entity, EntityKind } from '../lib/types'
 import { useBudget } from '../store/budget'
 import { AmountSheet } from './AmountSheet'
@@ -16,6 +17,7 @@ import { Feed } from './Feed'
 import { MonthlyBudget } from './MonthlyBudget'
 import { MonthIcon } from './MonthIcon'
 import { PlanBar } from './PlanBar'
+import { Pulse } from './Pulse'
 import { Settings } from './Settings'
 
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь']
@@ -64,6 +66,7 @@ export function Board() {
   const [settings, setSettings] = useState(false)
   const [planning, setPlanning] = useState(false)
   const [feed, setFeed] = useState(false)
+  const [mode, setMode] = useState<'board' | 'pulse'>('board')
   const [incomeOpen, setIncomeOpen] = useState(() => readFlag(INCOME_OPEN_KEY))
 
   const incomes = useMemo(() => orderedKind(entities, 'income', draft), [entities, draft])
@@ -83,12 +86,7 @@ export function Board() {
   const onDrop = useCallback((from: Entity, to: Entity) => setFlow({ from, to }), [])
   const onTap = useCallback((e: Entity) => setOpenedId(e.id), [])
 
-  const sum = (list: Entity[]) => list.reduce((acc, e) => acc + (totals[e.id] ?? 0), 0)
-  const incomeSum = sum(incomes)
-  const expenseSum = sum(expenses)
-  // savings accounts can stay out of the total
-  const balance = sum(accounts.filter((a) => a.in_balance !== false))
-  const planned = expenses.reduce((acc, e) => acc + (e.plan_kopecks ?? 0), 0)
+  const { incomeSum, expenseSum, balance, planned } = useMemo(() => boardTotals(entities, totals), [entities, totals])
 
   const coin = (e: Entity) => (
     <div key={e.id} className="coin-slot" data-flip-id={e.id}>
@@ -153,33 +151,50 @@ export function Board() {
         )}
       </header>
 
-      <PagedSection
-        title="Доходы"
-        meta={formatRub(incomeSum)}
-        open={incomeOpen}
-        onToggle={toggleIncome}
-        dragKey="income"
-        rows={1}
-        items={[...incomes.map(coin), add('income', 'Источник')]}
-      />
-      <PagedSection
-        title="Счета"
-        meta={formatRub(balance)}
-        neg={balance < 0}
-        dragKey="accounts"
-        rows={1}
-        items={[...accounts.map(coin), add('account', 'Счёт')]}
-      />
-      <PagedSection
-        className="expenses"
-        title="Расходы"
-        meta={formatRub(expenseSum)}
-        dragKey="expenses"
-        rows="fit"
-        items={[...expenses.map(coin), add('expense', 'Категория')]}
-      />
+      {!editing && (
+        <div className="segmented mode-bar" role="tablist" aria-label="Режим">
+          <button type="button" role="tab" aria-selected={mode === 'board'} className={mode === 'board' ? 'on' : ''} onClick={() => setMode('board')}>
+            Доска
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'pulse'} className={mode === 'pulse' ? 'on' : ''} onClick={() => setMode('pulse')}>
+            Пульс
+          </button>
+        </div>
+      )}
 
-      <PlanBar spent={expenseSum} planned={planned} available={balance} elapsed={monthElapsed(month)} />
+      {mode === 'pulse' && !editing ? (
+        <Pulse currentMonth={month} />
+      ) : (
+        <>
+          <PagedSection
+            title="Доходы"
+            meta={formatRub(incomeSum)}
+            open={incomeOpen}
+            onToggle={toggleIncome}
+            dragKey="income"
+            rows={1}
+            items={[...incomes.map(coin), add('income', 'Источник')]}
+          />
+          <PagedSection
+            title="Счета"
+            meta={formatRub(balance)}
+            neg={balance < 0}
+            dragKey="accounts"
+            rows={1}
+            items={[...accounts.map(coin), add('account', 'Счёт')]}
+          />
+          <PagedSection
+            className="expenses"
+            title="Расходы"
+            meta={formatRub(expenseSum)}
+            dragKey="expenses"
+            rows="fit"
+            items={[...expenses.map(coin), add('expense', 'Категория')]}
+          />
+
+          <PlanBar spent={expenseSum} planned={planned} available={balance} elapsed={monthElapsed(month)} />
+        </>
+      )}
 
       <DragGhost />
       {flow && <AmountSheet from={flow.from} to={flow.to} onClose={() => setFlow(null)} />}

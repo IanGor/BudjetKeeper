@@ -127,12 +127,14 @@ export function EntityEditor({ kind, onClose }: { kind: EntityKind; onClose(): v
 function EntityForm({ kind, entity, onDone }: { kind: EntityKind; entity?: Entity; onDone(): void }) {
   const createEntity = useBudget((s) => s.createEntity)
   const updateEntity = useBudget((s) => s.updateEntity)
+  const entities = useBudget((s) => s.entities)
   const online = useOnline()
   const [name, setName] = useState(entity?.name ?? '')
   const [icon, setIcon] = useState(entity?.icon ?? ICON_CHOICES[kind][0])
   const [color, setColor] = useState(entity?.color ?? DEFAULT_COLOR[kind])
   const [plan, setPlan] = useState(entity?.plan_kopecks != null ? String(entity.plan_kopecks / 100) : '')
   const [inBalance, setInBalance] = useState(entity?.in_balance ?? true)
+  const [defaultAccountId, setDefaultAccountId] = useState(entity?.default_account_id ?? '')
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -141,6 +143,12 @@ function EntityForm({ kind, entity, onDone }: { kind: EntityKind; entity?: Entit
   const planInvalid = plan.trim() !== '' && planKopecks === null
   const valid = name.trim().length > 0 && !planInvalid
   const icons = ICON_CHOICES[kind].includes(icon) ? ICON_CHOICES[kind] : [icon, ...ICON_CHOICES[kind]]
+  const accountChoices =
+    kind === 'expense'
+      ? Object.values(entities)
+          .filter((e) => e.kind === 'account' && ((e.in_balance !== false && !e.archived) || e.id === defaultAccountId))
+          .sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at))
+      : []
 
   const save = async () => {
     if (!valid || busy) return
@@ -151,6 +159,7 @@ function EntityForm({ kind, entity, onDone }: { kind: EntityKind; entity?: Entit
       color,
       plan_kopecks: hasPlan ? planKopecks : null,
       ...(kind === 'account' && { in_balance: inBalance }),
+      ...(kind === 'expense' && { default_account_id: defaultAccountId || null }),
     }
     const saved = entity ? ((await updateEntity(entity.id, fields)) ? entity : null) : await createEntity({ kind, ...fields })
     setBusy(false)
@@ -189,6 +198,20 @@ function EntityForm({ kind, entity, onDone }: { kind: EntityKind; entity?: Entit
             onChange={(e) => setPlan(e.target.value)}
           />
           {planInvalid && <span className="error">Введите сумму, например 15000 или 999.90</span>}
+        </label>
+      )}
+
+      {kind === 'expense' && (
+        <label className="field">
+          <span>Основной счёт</span>
+          <select className="input" value={defaultAccountId} onChange={(e) => setDefaultAccountId(e.target.value)}>
+            <option value="">Не выбран</option>
+            {accountChoices.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
         </label>
       )}
 

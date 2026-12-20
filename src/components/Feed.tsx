@@ -18,7 +18,6 @@ export function Feed({ onClose }: { onClose(): void }) {
   const txVersion = useBudget((s) => s.txVersion)
   const fetchFeed = useBudget((s) => s.fetchFeed)
   const [rows, setRows] = useState<Transaction[] | null>(null)
-  const [roundups, setRoundups] = useState<Record<string, Transaction>>({})
   const [more, setMore] = useState(true)
   const [editing, setEditing] = useState<Transaction | null>(null)
   const loading = useRef(false)
@@ -37,7 +36,6 @@ export function Feed({ onClose }: { onClose(): void }) {
       if (!page) return
       loaded.current = offset + page.rows.length
       setRows((old) => (reload || !old ? page.rows : [...old, ...page.rows]))
-      setRoundups((old) => (reload ? page.roundups : { ...old, ...page.roundups }))
       setMore(page.hasMore)
     },
     [fetchFeed],
@@ -87,7 +85,6 @@ export function Feed({ onClose }: { onClose(): void }) {
             entities={entities}
             renderRow={(tx) => {
               const sign = direction(tx)
-              const round = roundups[tx.id]
               const note = [author(tx.created_by), tx.comment].filter(Boolean).join(' · ')
               return (
                 <button key={tx.id} type="button" className="feed-row" onClick={() => setEditing(tx)}>
@@ -98,11 +95,6 @@ export function Feed({ onClose }: { onClose(): void }) {
                     <span className="feed-note">
                       <time dateTime={tx.created_at}>{timeOf(tx.created_at)}</time>{note && ` · ${note}`}
                     </span>
-                    {round && (
-                      <span className="feed-round">
-                        Округление +{formatRub(round.amount_kopecks)} → {name(round.to_id)}
-                      </span>
-                    )}
                   </span>
                   <span className={`feed-amt${sign > 0 ? ' in' : ''}`}>
                     {formatRub(sign === -1 ? -tx.amount_kopecks : tx.amount_kopecks, sign > 0)}

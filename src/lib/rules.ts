@@ -1,4 +1,4 @@
-import type { Entity, EntityKind, RoundupSettings } from './types'
+import type { EntityKind } from './types'
 
 // Mirrors public.check_transaction() in the init migration.
 export function canFlow(from: EntityKind, to: EntityKind): boolean {
@@ -26,23 +26,4 @@ export function planFill(spent: number, plan: number | null): { fill: number; ov
   if (spent <= 0) return { fill: 0, over: false }
   if (plan == null || plan <= 0) return { fill: 1, over: false }
   return { fill: Math.min(spent / plan, 1), over: spent > plan }
-}
-
-/** The default step of round-ups: 10 ₽, as the bank does. */
-export const ROUNDUP_STEP = 10_00
-
-/** What a spending of `amount` kopecks adds when rounded up to the step: 35 ₽ → 5 ₽, 12 320 ₽ → 0. */
-export function roundUpExtra(amount: number, step = ROUNDUP_STEP): number {
-  if (amount <= 0) return 0
-  return Math.ceil(amount / step) * step - amount
-}
-
-/**
- * Whether a spending from `from` to the category `to` is rounded up. Transfers and
- * income are never rounded, nor is spending from the round-up account or from an
- * account or on a category the settings leave out.
- */
-export function roundupApplies(s: RoundupSettings, from: Entity, to: Entity): boolean {
-  if (!s.roundup_enabled || s.roundup_account_id === null || from.kind !== 'account' || to.kind !== 'expense') return false
-  return from.id !== s.roundup_account_id && !s.roundup_skip_from.includes(from.id) && !s.roundup_skip_to.includes(to.id)
 }

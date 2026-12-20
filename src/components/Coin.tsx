@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Plus, Shield } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useArrange } from '../hooks/useArrange'
 import { useDrag, useCoinDrag, useDropRole } from '../hooks/useCoinDrag'
@@ -21,7 +21,7 @@ interface OrbProps {
 export function Orb({ entity, fill }: OrbProps) {
   const Icon = iconFor(entity.icon)
   const kind = fill !== undefined ? 'gauge' : entity.kind === 'expense' ? 'tinted' : 'solid'
-  return (
+  const orb = (
     <span className={`orb ${kind}`} style={{ '--c': entity.color, '--fill': fill } as CSSProperties}>
       <Icon strokeWidth={2} />
       {fill !== undefined && (
@@ -31,6 +31,17 @@ export function Orb({ entity, fill }: OrbProps) {
       )}
     </span>
   )
+  if (entity.kind === 'account' && entity.in_balance === false) {
+    return (
+      <span className="orb-wrap" title="Счёт финподушки (вне общего баланса)">
+        {orb}
+        <span className="orb-cushion-badge" aria-label="Финподушка">
+          <Shield strokeWidth={2.4} />
+        </span>
+      </span>
+    )
+  }
+  return orb
 }
 
 interface CoinProps {

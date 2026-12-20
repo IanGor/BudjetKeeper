@@ -181,62 +181,37 @@ describe.skipIf(!url || !key || !serviceKey)('database', () => {
     expect(members).toHaveLength(2)
   })
 
-  it('round-ups go to an account of the same budget; members cannot raise the member cap', async () => {
-    const set = (c: SupabaseClient, id: string | null) =>
-      c.from('households').update({ roundup_account_id: id }).eq('id', hid).select('roundup_account_id')
-    const ok = await set(bob, ids['Карта'])
-    expect(ok.error).toBeNull()
-    expect(ok.data).toEqual([{ roundup_account_id: ids['Карта'] }])
-    expect((await set(alice, ids['Кафе'])).error?.message).toMatch(/account of this household/)
-    const foreign = Object.values(await entityIds(eve))[0]
-    expect((await set(alice, foreign)).error).not.toBeNull()
-    expect((await set(alice, null)).error).toBeNull()
-    // the step and the exception list are theirs too, within sane bounds
-    const rule = (patch: Record<string, unknown>) => alice.from('households').update(patch).eq('id', hid)
-    expect((await rule({ roundup_step: 5000, roundup_skip_from: [ids['Карта']], roundup_skip_to: [ids['Кафе']] })).error).toBeNull()
-    expect((await rule({ roundup_step: 0 })).error).not.toBeNull()
-    expect((await rule({ roundup_step: 1000, roundup_skip_from: [], roundup_skip_to: [] })).error).toBeNull()
-    // only the name and the round-up settings are the members' to change
+  it('members can rename the budget but cannot raise the member cap', async () => {
     expect((await alice.from('households').update({ max_members: 5 }).eq('id', hid)).error?.message).toMatch(/permission denied/)
     expect((await alice.from('households').update({ name: 'Семья' }).eq('id', hid)).error).toBeNull()
   })
 
-  it('deleting a spending deletes its round-up', async () => {
-    const parent = crypto.randomUUID()
-    const rows = [
-      { id: parent, ...tx('Карта', 'Кафе', 1433) },
-      { id: crypto.randomUUID(), ...tx('Карта', 'Наличные', 7), comment: 'Округление', roundup_of: parent },
-    ]
-    expect((await alice.from('transactions').insert(rows)).error).toBeNull()
-    expect((await alice.from('transactions').delete().eq('id', parent)).error).toBeNull()
-    const { data } = await alice.from('transactions').select('id').or(`id.eq.${parent},roundup_of.eq.${parent}`)
-    expect(data).toEqual([])
-  })
+  it('validates entity default_account_id and aggregates pulse_report with RLS', async () => {
+    const foreign = Object.values(await entityIds(eve))[0]
+    expect((await alice.from('entities').update({ default_account_id: ids['Карта'] }).eq('id', ids['Кафе'])).error).toBeNull()
+    expect((await alice.from('entities').update({ default_account_id: ids['Кафе'] }).eq('id', ids['Продукты'])).error?.message).toMatch(/default account/)
+    expect((await alice.from('entities').update({ default_account_id: foreign }).eq('id', ids['Продукты'])).error?.message).toMatch(/default account/)
+    expect((await alice.from('entities').update({ default_account_id: ids['Наличные'] }).eq('id', ids['Карта'])).error?.message).toMatch(/only expense categories/)
+    expect((await alice.from('entities').update({ default_account_id: null }).eq('id', ids['Кафе'])).error).toBeNull()
 
-  it('blocks new round-ups while disabled but keeps historical ones and cascading deletion', async () => {
-    const parent = crypto.randomUUID()
-    const round = crypto.randomUUID()
-    expect((await alice.from('transactions').insert([
-      { id: parent, ...tx('Карта', 'Кафе', 1433) },
-      { id: round, ...tx('Карта', 'Наличные', 7), roundup_of: parent },
-    ])).error).toBeNull()
-    expect((await bob.from('households').update({ roundup_enabled: false }).eq('id', hid)).error).toBeNull()
-    expect((await alice.from('transactions').update({ amount_kopecks: 1400 }).eq('id', parent)).error).toBeNull()
-    const history = await alice.from('transactions').select('amount_kopecks').eq('id', round).single()
-    expect(history.data?.amount_kopecks).toBe(7)
-    const blockedParent = crypto.randomUUID()
-    const blocked = await alice.from('transactions').insert([
-      { id: blockedParent, ...tx('Карта', 'Кафе', 1433) },
-      { ...tx('Карта', 'Наличные', 7), roundup_of: blockedParent },
+    const { error: insErr } = await alice.from('transactions').insert([
+      tx('Карта', 'Продукты', 5000, { occurred_at: '2026-06-10' }),
+      tx('Наличные', 'Продукты', 1200, { occurred_at: '2026-06-15' }),
+      tx('Карта', 'Наличные', 3000, { occurred_at: '2026-06-20' }), // transfer ignored
+      { household_id: hid, from_id: ids['Зарплата'], to_id: ids['Карта'], amount_kopecks: 9000, occurred_at: '2026-06-05' }, // income ignored
     ])
-    expect(blocked.error?.message).toMatch(/round-ups are disabled/)
-    expect((await alice.from('transactions').select('id').eq('id', blockedParent)).data).toEqual([])
-    const transfer = crypto.randomUUID()
-    expect((await alice.from('transactions').insert({ id: transfer, ...tx('Карта', 'Наличные', 7) })).error).toBeNull()
-    expect((await alice.from('transactions').update({ roundup_of: parent }).eq('id', transfer)).error?.message).toMatch(/round-ups are disabled/)
-    expect((await alice.from('transactions').delete().eq('id', parent)).error).toBeNull()
-    expect((await alice.from('transactions').select('id').eq('id', round)).data).toEqual([])
-    expect((await alice.from('households').update({ roundup_enabled: true }).eq('id', hid)).error).toBeNull()
+    expect(insErr).toBeNull()
+
+    const report = await bob.rpc('pulse_report', { p_month: '2026-06-01', p_months: 6 })
+    expect(report.error).toBeNull()
+    const body = report.data as { months: string[]; earliest_month: string | null; spending: { month: string; category_id: string; account_id: string; amount_kopecks: number }[] }
+    expect(body.months).toEqual(['2026-01-01', '2026-02-01', '2026-03-01', '2026-04-01', '2026-05-01', '2026-06-01'])
+    expect(body.earliest_month).toBe('2020-01-01')
+    expect(body.spending.filter((r) => r.month === '2026-06-01' && r.category_id === ids['Продукты'])).toHaveLength(2)
+
+    const eveReport = await eve.rpc('pulse_report', { p_month: '2026-06-01', p_months: 6 })
+    expect(eveReport.error).toBeNull()
+    expect((eveReport.data as { spending: unknown[] }).spending).toEqual([])
   })
 
   it('does not let anyone sign up', async () => {

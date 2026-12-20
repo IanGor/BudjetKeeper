@@ -1,10 +1,9 @@
-import { Check, ChevronRight, Copy, LogOut } from 'lucide-react'
+import { Check, Copy, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { errorText, supabase } from '../lib/supabase'
 import { setThemePref, useThemePref, type ThemePref } from '../lib/theme'
 import { selectKind, useBudget } from '../store/budget'
 import { Orb } from './Coin'
-import { RoundupSettings, roundupSummary } from './RoundupSettings'
 import { Sheet } from './Sheet'
 
 const THEMES: { value: ThemePref; label: string }[] = [
@@ -27,7 +26,6 @@ export function Settings({ onClose }: { onClose(): void }) {
   const me = members.find((m) => m.user_id === userId)
   const [name, setName] = useState(me?.display_name ?? '')
   const [copied, setCopied] = useState(false)
-  const [view, setView] = useState<'main' | 'roundup'>('main')
 
   // the code is useless once the budget is full; it reappears when max_members is raised
   const full = !household || members.length >= household.max_members
@@ -53,8 +51,6 @@ export function Settings({ onClose }: { onClose(): void }) {
     if (error) showToast(errorText(error))
     else void loadMembers()
   }
-
-  if (view === 'roundup') return <RoundupSettings onBack={() => setView('main')} onClose={onClose} />
 
   return (
     <Sheet title="Настройки" subtitle={household?.name} onClose={onClose}>
@@ -88,17 +84,6 @@ export function Settings({ onClose }: { onClose(): void }) {
               {selectKind(entities, 'account').map((a) => <option value={a.id} key={a.id}>{a.name}</option>)}
             </select>
           </label>
-          <div className="list">
-            <button type="button" className="list-row" onClick={() => setView('roundup')}>
-              <span className="main">
-                <div>Округление</div>
-                <div className="sub">
-                  {roundupSummary(household.roundup_enabled && household.roundup_account_id ? entities[household.roundup_account_id]?.name : undefined, household.roundup_step)}
-                </div>
-              </span>
-              <ChevronRight size={18} className="chev" />
-            </button>
-          </div>
         </div>
       )}
 
