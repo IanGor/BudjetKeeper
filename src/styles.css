@@ -37,6 +37,10 @@
   --tint: 13%;
   --orb-empty: #eef0f3; /* a category with nothing spent yet */
   --over: #ff3b47; /* spending beyond the plan: bright, not the ink of other amounts */
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(17, 18, 20, 0.1);
+  --glass-shadow: 0 10px 28px -8px rgba(17, 18, 20, 0.18), 0 1px 3px rgba(17, 18, 20, 0.08);
+  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
 
   --phi: 1.618;
   --gutter: 16px;
@@ -84,6 +88,10 @@
     --tint: 22%;
     --orb-empty: #313338;
     --over: #ff5c66;
+    --glass-bg: rgba(42, 44, 49, 0.8);
+    --glass-border: rgba(255, 255, 255, 0.12);
+    --glass-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.06) inset;
+    --thumb-shadow: 0 1px 4px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
   }
 }
 
@@ -113,6 +121,10 @@
   --tint: 22%;
   --orb-empty: #313338;
   --over: #ff5c66;
+  --glass-bg: rgba(42, 44, 49, 0.8);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.06) inset;
+  --thumb-shadow: 0 1px 4px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -149,24 +161,36 @@ input, textarea { font: inherit; color: inherit; }
 }
 
 /* "🎂 Январь" header */
-.topbar { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.topbar { display: flex; align-items: center; gap: 10px; padding: 4px 0 6px; }
 .topbar .titles { flex: 1; min-width: 0; }
 .large-title {
-  display: flex; align-items: center; gap: 6px;
+  display: flex; align-items: center; gap: 7px;
   margin: 0;
   font-size: var(--t3); font-weight: 700; line-height: 40px; letter-spacing: -0.01em;
 }
-.month-icon { flex: none; width: 28px; height: 28px; }
+.month-icon { flex: none; width: 30px; height: 30px; }
 
-.circle-btn {
+.ios-toolbar {
   flex: none;
-  width: 36px; height: 36px; border-radius: 50%;
-  display: grid; place-items: center;
-  color: var(--muted);
-  border: 1.5px solid var(--faint);
-  transition: transform 0.15s var(--ease-out), background-color 0.15s;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 0.5px solid var(--hairline);
 }
-.circle-btn:active { transform: scale(0.92); background: var(--surface-2); }
+.ios-toolbar-btn {
+  width: 36px;
+  height: 30px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  transition: background-color 0.15s, transform 0.12s var(--ease-out);
+}
+.ios-toolbar-btn:active { background: var(--surface-press); transform: scale(0.92); }
+.ios-toolbar-sep { width: 1px; height: 16px; background: var(--hairline); }
 
 /* sections: a blue header over a hairline, no card around */
 .section { min-width: 0; }
@@ -198,42 +222,6 @@ input, textarea { font: inherit; color: inherit; }
 .collapse > div { overflow: hidden; min-height: 0; }
 
 .expenses { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-
-/* the month at a glance: spent of the plan, money on the accounts */
-.plan-bar { flex: none; padding: 6px 0 2px; border-top: 1px solid var(--hairline); }
-.plan-bar-text {
-  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
-  font-size: var(--t-1); line-height: 20px; color: var(--muted); white-space: nowrap;
-}
-.plan-bar-text strong { font-size: var(--t0); font-weight: 650; color: var(--ink); }
-.plan-bar-text .over strong, .plan-bar-text .short strong { color: var(--over); }
-.plan-bar-track {
-  position: relative; height: 16px; margin-top: 4px;
-  border-radius: 8px; overflow: hidden;
-  background: var(--surface);
-  /* an outline, so the empty part of the plan reads as part of the bar */
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, var(--hairline));
-}
-.plan-bar-fill {
-  position: absolute; inset: 0;
-  color: #fff; background: var(--accent);
-  clip-path: inset(0 calc((1 - var(--fill, 0)) * 100%) 0 0);
-  transition: clip-path 0.5s var(--ease-out);
-}
-.plan-bar-track.over { box-shadow: inset 0 0 0 1.5px var(--over); }
-.plan-bar-track.over .plan-bar-fill { background: var(--over); }
-.plan-bar-label {
-  position: absolute; inset: 0;
-  display: grid; place-items: center;
-  font-size: 11px; line-height: 1; font-weight: 700; color: var(--text-2);
-}
-.plan-bar-fill .plan-bar-label { color: #fff; }
-/* today: spending to the right of it runs ahead of the month */
-.plan-bar-today {
-  position: absolute; top: 0; bottom: 0; width: 2px;
-  left: calc(var(--elapsed, 0) * 100% - 1px);
-  background: var(--ink); opacity: 0.35;
-}
 
 /* full-bleed: a page is gutter + cols columns + gutter (see Pager), so coins
    slide to the screen edge while at rest they line up with the headers */
@@ -535,14 +523,39 @@ input, textarea { font: inherit; color: inherit; }
 .btn.small { width: auto; min-height: 40px; font-size: 15px; padding: 0 14px; flex: none; }
 .btn-row { display: flex; gap: 8px; margin-top: 16px; }
 
-/* segmented control: the filter pills of Things ("All · Important · …") */
-.segmented { display: flex; gap: 4px; margin-bottom: 10px; }
-.segmented button {
-  flex: 1; min-height: 34px; padding: 0 10px; border-radius: 8px;
-  font-size: 14px; font-weight: 500; color: var(--muted);
-  transition: background-color 0.2s var(--ease-out), color 0.2s;
+/* segmented control: iOS UISegmentedControl */
+.segmented {
+  display: flex; gap: 2px; padding: 3px; margin-bottom: 10px;
+  border-radius: 10px; background: var(--surface-2);
 }
-.segmented button.on { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+.segmented button {
+  flex: 1; min-height: 30px; padding: 0 10px; border-radius: 7.5px;
+  font-size: 13.5px; font-weight: 500; color: var(--text-2);
+  transition: background-color 0.2s var(--ease-out), color 0.2s, box-shadow 0.2s;
+}
+.segmented button.on {
+  background: var(--surface); color: var(--ink); font-weight: 600;
+  box-shadow: var(--thumb-shadow);
+}
+
+.settings-action {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; padding: 10px 12px;
+  border-radius: 12px; background: var(--surface-2);
+  text-align: left;
+  transition: background-color 0.15s, transform 0.12s var(--ease-out);
+}
+.settings-action:active { background: var(--surface-press); transform: scale(0.99); }
+.settings-action-ic {
+  flex: none; width: 32px; height: 32px; border-radius: 8px;
+  display: grid; place-items: center;
+  background: var(--accent); color: var(--on-accent);
+}
+.settings-action-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.settings-action-title { font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+.settings-action-sub { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.field-sub { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; min-width: 0; }
+.field-sub > span { font-size: 12px; font-weight: 500; color: var(--muted); }
 
 .icon-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px;
@@ -662,7 +675,7 @@ button.list-row:active { background: var(--surface-2); }
   .sheet, .closing .sheet { animation-name: fade-in; }
   .closing .sheet { animation-name: fade-out; }
   .toast { animation: fade-in 0.2s ease; }
-  .collapse, .chevron, .orb-fill, .plan-bar-fill { transition: none; }
+  .collapse, .chevron, .orb-fill, .ios-dock-thumb { transition: none; }
   .coin-cell, .orb, .ghost, .ghost .orb { transition: opacity 0.15s ease; animation: none; }
   .coin-cell.role-over { transform: none; }
 }
@@ -801,10 +814,64 @@ button.list-row:active { background: var(--surface-2); }
 .cal-day:disabled { color: var(--faint); }
 .cal-day:not(:disabled):not(.on):active { background: var(--surface-press); }
 
-/* ------------------------------------------------------------ mode switcher & cushion badge */
+/* ------------------------------------------------------------ floating dock & cushion badge */
 
-.mode-bar { margin: 2px 0 0; flex: none; }
-.mode-bar button { min-height: 28px; font-size: 13px; }
+.ios-dock-wrap {
+  position: relative;
+  z-index: 10;
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 2px;
+  pointer-events: none;
+}
+.ios-dock {
+  pointer-events: auto;
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  width: 216px;
+  height: 50px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+.ios-dock-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 22%, transparent);
+  transition: transform 0.3s var(--ease-out);
+  pointer-events: none;
+}
+.ios-dock[data-mode='pulse'] .ios-dock-thumb { transform: translateX(100%); }
+.ios-dock button {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  border-radius: 999px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: color 0.2s;
+}
+.ios-dock button.on { color: var(--accent); }
 
 .orb-wrap { position: relative; display: inline-flex; flex: none; }
 .orb-cushion-badge {
@@ -832,8 +899,8 @@ button.list-row:active { background: var(--surface-2); }
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  margin: 0 calc(-1 * var(--gutter));
-  padding: 0 var(--gutter) calc(var(--safe-bottom) + 24px);
+  margin: 0 calc(-1 * var(--gutter)) -60px;
+  padding: 0 var(--gutter) 82px;
 }
 
 .pulse-month-nav {
@@ -841,7 +908,7 @@ button.list-row:active { background: var(--surface-2); }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 0 10px;
+  padding: 4px 0 10px;
 }
 .pulse-nav-btn {
   flex: none;

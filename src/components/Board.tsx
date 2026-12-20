@@ -1,4 +1,4 @@
-import { ChevronDown, ListOrdered, Settings2, X } from 'lucide-react'
+import { Activity, ChevronDown, LayoutGrid, List, Settings2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { orderedKind, stopEditing, useArrange } from '../hooks/useArrange'
 import { useDrag } from '../hooks/useCoinDrag'
@@ -16,20 +16,12 @@ import { EntityEditor, EntitySheet } from './EntitySheet'
 import { Feed } from './Feed'
 import { MonthlyBudget } from './MonthlyBudget'
 import { MonthIcon } from './MonthIcon'
-import { PlanBar } from './PlanBar'
 import { Pulse } from './Pulse'
 import { Settings } from './Settings'
 
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь']
 const INCOME_OPEN_KEY = 'bk.incomeOpen'
 const PHI = 1.618 // --phi in styles.css
-
-/** Share of `month` (YYYY-MM-01) that has passed, 0..1. */
-function monthElapsed(month: string, now = new Date()): number {
-  const start = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1)
-  const end = new Date(start.getFullYear(), start.getMonth() + 1, 1)
-  return Math.min(Math.max((now.getTime() - start.getTime()) / (end.getTime() - start.getTime()), 0), 1)
-}
 
 function readFlag(key: string): boolean {
   try {
@@ -86,7 +78,7 @@ export function Board() {
   const onDrop = useCallback((from: Entity, to: Entity) => setFlow({ from, to }), [])
   const onTap = useCallback((e: Entity) => setOpenedId(e.id), [])
 
-  const { incomeSum, expenseSum, balance, planned } = useMemo(() => boardTotals(entities, totals), [entities, totals])
+  const { incomeSum, expenseSum, balance } = useMemo(() => boardTotals(entities, totals), [entities, totals])
 
   const coin = (e: Entity) => (
     <div key={e.id} className="coin-slot" data-flip-id={e.id}>
@@ -130,8 +122,14 @@ export function Board() {
       <header className="topbar">
         <div className="titles">
           <h1 className="large-title">
-            <MonthIcon month={Number(month.slice(5, 7)) - 1} />
-            {MONTHS[Number(month.slice(5, 7)) - 1]}
+            {mode === 'pulse' && !editing ? (
+              'Пульс'
+            ) : (
+              <>
+                <MonthIcon month={Number(month.slice(5, 7)) - 1} />
+                {MONTHS[Number(month.slice(5, 7)) - 1]}
+              </>
+            )}
           </h1>
         </div>
         {editing ? (
@@ -139,28 +137,17 @@ export function Board() {
             Готово
           </button>
         ) : (
-          <>
-            <button type="button" className="done-btn" onClick={() => setPlanning(true)}>План</button>
-            <button type="button" className="circle-btn" onClick={() => setFeed(true)} aria-label="Все операции">
-              <ListOrdered size={18} strokeWidth={2} />
+          <div className="ios-toolbar">
+            <button type="button" className="ios-toolbar-btn" onClick={() => setFeed(true)} aria-label="Все операции">
+              <List size={18} strokeWidth={2} />
             </button>
-            <button type="button" className="circle-btn" onClick={() => setSettings(true)} aria-label="Настройки">
-              <Settings2 size={18} strokeWidth={2} />
+            <span className="ios-toolbar-sep" aria-hidden="true" />
+            <button type="button" className="ios-toolbar-btn" onClick={() => setSettings(true)} aria-label="Настройки">
+              <Settings2 size={18} strokeWidth={1.9} />
             </button>
-          </>
+          </div>
         )}
       </header>
-
-      {!editing && (
-        <div className="segmented mode-bar" role="tablist" aria-label="Режим">
-          <button type="button" role="tab" aria-selected={mode === 'board'} className={mode === 'board' ? 'on' : ''} onClick={() => setMode('board')}>
-            Доска
-          </button>
-          <button type="button" role="tab" aria-selected={mode === 'pulse'} className={mode === 'pulse' ? 'on' : ''} onClick={() => setMode('pulse')}>
-            Пульс
-          </button>
-        </div>
-      )}
 
       {mode === 'pulse' && !editing ? (
         <Pulse currentMonth={month} />
@@ -191,9 +178,35 @@ export function Board() {
             rows="fit"
             items={[...expenses.map(coin), add('expense', 'Категория')]}
           />
-
-          <PlanBar spent={expenseSum} planned={planned} available={balance} elapsed={monthElapsed(month)} />
         </>
+      )}
+
+      {!editing && (
+        <nav className="ios-dock-wrap" aria-label="Режим">
+          <div className="ios-dock" data-mode={mode} role="tablist" aria-label="Режим">
+            <span className="ios-dock-thumb" aria-hidden="true" />
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'board'}
+              className={mode === 'board' ? 'on' : ''}
+              onClick={() => setMode('board')}
+            >
+              <LayoutGrid size={17} strokeWidth={2} aria-hidden="true" />
+              <span>Доска</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'pulse'}
+              className={mode === 'pulse' ? 'on' : ''}
+              onClick={() => setMode('pulse')}
+            >
+              <Activity size={17} strokeWidth={2} aria-hidden="true" />
+              <span>Пульс</span>
+            </button>
+          </div>
+        </nav>
       )}
 
       <DragGhost />
@@ -202,7 +215,7 @@ export function Board() {
       {creating && <EntityEditor kind={creating} onClose={() => setCreating(null)} />}
       {feed && <Feed onClose={() => setFeed(false)} />}
       {planning && <MonthlyBudget onClose={() => setPlanning(false)} />}
-      {settings && <Settings onClose={() => setSettings(false)} />}
+      {settings && <Settings onClose={() => setSettings(false)} onOpenPlan={() => { setSettings(false); setPlanning(true) }} />}
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { Check, Copy, LogOut } from 'lucide-react'
+import { CalendarRange, Check, ChevronRight, Copy, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { errorText, supabase } from '../lib/supabase'
 import { setThemePref, useThemePref, type ThemePref } from '../lib/theme'
@@ -12,7 +12,7 @@ const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'dark', label: 'Тёмная' },
 ]
 
-export function Settings({ onClose }: { onClose(): void }) {
+export function Settings({ onClose, onOpenPlan }: { onClose(): void; onOpenPlan(): void }) {
   const household = useBudget((s) => s.household)
   const setDistributionSource = useBudget((s) => s.setDistributionSource)
   const [savingSource, setSavingSource] = useState(false)
@@ -75,7 +75,18 @@ export function Settings({ onClose }: { onClose(): void }) {
       {household && (
         <div className="field">
           <span>Деньги</span>
-          <label className="field"><span>Источник для распределения</span>
+          <button type="button" className="settings-action" onClick={onOpenPlan}>
+            <span className="settings-action-ic" aria-hidden="true">
+              <CalendarRange size={17} strokeWidth={2} />
+            </span>
+            <span className="settings-action-main">
+              <span className="settings-action-title">План на месяц</span>
+              <span className="settings-action-sub">Лимиты категорий и распределение</span>
+            </span>
+            <ChevronRight size={18} className="chev" aria-hidden="true" />
+          </button>
+          <label className="field-sub">
+            <span>Источник для распределения</span>
             <select className="input" value={household.distribution_source_id ?? ''} disabled={savingSource} onChange={async (event) => {
               setSavingSource(true)
               try { await setDistributionSource(event.target.value || null) } finally { setSavingSource(false) }
