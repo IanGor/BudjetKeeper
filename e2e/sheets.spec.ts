@@ -71,6 +71,11 @@ for (const [title, initialFrom, initialTo, nextFrom, nextTo] of [
   ['Доход', 'ЗП Игорь', 'Этот месяц', 'Аванс Игорь', 'Подушка'],
 ]) {
   test(`${title}: change both sides without closing the draft`, async ({ board: page }) => {
+    if (title === 'Доход') {
+      await page.getByRole('button', { name: /Доходы/ }).click()
+      await expect(page.getByRole('button', { name: /Доходы/ })).toHaveAttribute('aria-expanded', 'true')
+      await page.waitForTimeout(450)
+    }
     await dragCoin(page, initialFrom, initialTo)
     const sheet = page.getByRole('dialog', { name: title, exact: true })
     const from = sheet.getByRole('combobox', { name: 'Откуда', exact: true })

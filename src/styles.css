@@ -149,14 +149,14 @@ input, textarea { font: inherit; color: inherit; }
 }
 
 /* "🎂 Январь" header */
-.topbar { display: flex; align-items: center; gap: 12px; padding: 2px 0; }
+.topbar { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .topbar .titles { flex: 1; min-width: 0; }
 .large-title {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: 6px;
   margin: 0;
   font-size: var(--t3); font-weight: 700; line-height: 40px; letter-spacing: -0.01em;
 }
-.month-icon { flex: none; width: 30px; height: 30px; }
+.month-icon { flex: none; width: 28px; height: 28px; }
 
 .circle-btn {
   flex: none;
@@ -704,7 +704,7 @@ button.list-row:active { background: var(--surface-2); }
 @keyframes badge-in { from { transform: scale(0); } }
 
 .done-btn {
-  flex: none; min-height: 36px; padding: 0 14px; border-radius: 10px;
+  flex: none; min-height: 36px; padding: 0 10px; border-radius: 10px;
   font-size: 17px; font-weight: 600; color: var(--accent);
   transition: transform 0.15s var(--ease-out), background-color 0.15s;
 }
