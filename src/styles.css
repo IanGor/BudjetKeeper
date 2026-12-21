@@ -1318,3 +1318,30 @@ button.list-row:active { background: var(--surface-2); }
 .monthly-budget .link { color: var(--section); }
 .monthly-budget .btn:not(.secondary) { background: var(--section); }
 .monthly-budget :is(button, select):focus-visible { outline: 2px solid var(--section); outline-offset: 2px; }
+
+/* iPadOS standalone: reserve top-left room for system window controls (traffic lights) */
+:root[data-ipados-standalone='true'] {
+  --window-controls-w: 84px;
+  --window-controls-inset: max(0px, var(--window-controls-w) - max(0px, (100vw - 1000px) / 2) - var(--gutter));
+}
+:root[data-ipados-standalone='true'] .topbar {
+  padding-left: var(--window-controls-inset);
+}
+:root[data-ipados-standalone='true'] .large-title > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-ipados-standalone='true'] .feed-head {
+  padding-left: calc(var(--gutter) + var(--window-controls-inset));
+}
+:root[data-ipados-standalone='true'] .feed-head h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-ipados-standalone='true'] .sheet {
+  max-height: calc(100% - max(var(--safe-top), 44px) - 8px);
+}

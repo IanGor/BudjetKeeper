@@ -123,11 +123,11 @@ export function Board() {
         <div className="titles">
           <h1 className="large-title">
             {mode === 'pulse' && !editing ? (
-              'Пульс'
+              <span>Пульс</span>
             ) : (
               <>
                 <MonthIcon month={Number(month.slice(5, 7)) - 1} />
-                {MONTHS[Number(month.slice(5, 7)) - 1]}
+                <span>{MONTHS[Number(month.slice(5, 7)) - 1]}</span>
               </>
             )}
           </h1>

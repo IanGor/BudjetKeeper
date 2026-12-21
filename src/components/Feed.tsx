@@ -55,16 +55,26 @@ export function Feed({ onClose }: { onClose(): void }) {
     return () => io.disconnect()
   }, [more, rows, load])
 
+  const editFrom = editing ? (editing.from_id ? entities[editing.from_id] : null) : undefined
+  const editTo = editing ? (editing.to_id ? entities[editing.to_id] : null) : undefined
+  const canEdit = Boolean(editing && editFrom !== undefined && editTo !== undefined && (editFrom || editTo))
+  const hasChildSheet = addingDate !== null || canEdit
+
+  useEffect(() => {
+    if (hasChildSheet) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hasChildSheet, onClose])
+
   if (addingDate !== null) {
     return <AmountSheet freeFlow initialDate={addingDate} onClose={() => setAddingDate(null)} />
   }
 
-  if (editing) {
-    const from = editing.from_id ? entities[editing.from_id] : null
-    const to = editing.to_id ? entities[editing.to_id] : null
-    if (from !== undefined && to !== undefined && (from || to)) {
-      return <AmountSheet from={from} to={to} tx={editing} onClose={() => setEditing(null)} />
-    }
+  if (canEdit && editing) {
+    return <AmountSheet from={editFrom} to={editTo} tx={editing} onClose={() => setEditing(null)} />
   }
 
   const name = (id: string | null) => (id ? (entities[id]?.name ?? '—') : null)
