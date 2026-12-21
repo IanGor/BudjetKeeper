@@ -4,6 +4,7 @@ import {
   categorySixMonths,
   formatCompactRub,
   formatMonthParts,
+  progressBarMarks,
   shiftMonth,
   summarizePulseMonth,
   totalSixMonths,
@@ -54,6 +55,23 @@ describe('pulse helpers', () => {
     expect(accountRoleForCategory(cushion, bound)).toBe('cushion')
     expect(accountRoleForCategory(gifts, unbound)).toBe('primary')
     expect(accountRoleForCategory(cushion, unbound)).toBe('cushion')
+  })
+
+  it('computes progress bar plan and today marks', () => {
+    // Current month under plan
+    expect(progressBarMarks(40, 100, 0.5, true)).toEqual({ max: 100, planPct: null, todayPct: 50 })
+    // Current month over plan
+    expect(progressBarMarks(200, 100, 0.5, true)).toEqual({ max: 200, planPct: 50, todayPct: 25 })
+    // Current month on last day: today mark hidden, plan mark kept when over plan
+    const lastDay = progressBarMarks(150, 100, 1, true)
+    expect(lastDay.max).toBe(150)
+    expect(lastDay.planPct).toBeCloseTo((100 / 150) * 100, 5)
+    expect(lastDay.todayPct).toBeNull()
+    // Closed past month: today hidden, plan mark kept only when over plan
+    expect(progressBarMarks(80, 100, 1, false)).toEqual({ max: 100, planPct: null, todayPct: null })
+    expect(progressBarMarks(125, 100, 1, false)).toEqual({ max: 125, planPct: 80, todayPct: null })
+    // No plan
+    expect(progressBarMarks(50, 0, 0.5, true)).toEqual({ max: 50, planPct: null, todayPct: null })
   })
 })
 

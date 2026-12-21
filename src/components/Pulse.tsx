@@ -7,6 +7,7 @@ import {
   categorySixMonths,
   formatCompactRub,
   formatMonthParts,
+  progressBarMarks,
   shiftMonth,
   summarizePulseMonth,
   totalSixMonths,
@@ -52,6 +53,34 @@ function CategoryLegend({ primaryName }: { primaryName: string }) {
         </span>
         Копилки
       </span>
+    </div>
+  )
+}
+
+function PulseBar({
+  kind,
+  segments,
+  planPct,
+  todayPct,
+}: {
+  kind: 'summary' | 'cat'
+  segments: { className: string; widthPct: number }[]
+  planPct: number | null
+  todayPct: number | null
+}) {
+  return (
+    <div className={kind === 'summary' ? 'pulse-summary-bar' : 'pulse-cat-bar'}>
+      <div className="pulse-bar-inner">
+        {segments.map((s) => (
+          <span key={s.className} className={`pulse-seg ${s.className}`} style={{ width: `${s.widthPct}%` }} />
+        ))}
+      </div>
+      {planPct !== null && (
+        <span className="pulse-bar-plan-mark" style={{ left: `${planPct}%` }} aria-label="План 100%" />
+      )}
+      {todayPct !== null && (
+        <span className="pulse-bar-today" style={{ left: `${todayPct}%` }} aria-label="Сегодня" />
+      )}
     </div>
   )
 }
@@ -177,7 +206,9 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
   const initialChartMonth = recentData?.months.includes(selectedMonth) ? selectedMonth : currentMonth
   const pctPlan = summary && summary.planned > 0 ? Math.round((summary.spent / summary.planned) * 100) : 0
   const isOverPlan = Boolean(summary && summary.planned > 0 && summary.spent > summary.planned)
-  const maxSum = summary ? Math.max(summary.planned, summary.spent, 1) : 1
+  const summaryMarks = summary
+    ? progressBarMarks(summary.spent, summary.planned, summary.elapsed, summary.isCurrent)
+    : null
   const pctElapsed = summary ? Math.round(summary.elapsed * 100) : 0
 
   const catSeries = chartCatId && recentData ? categorySixMonths(recentData, chartCatId, entities) : []
@@ -275,31 +306,19 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
               </span>
             </div>
 
-            <div className="pulse-summary-bar">
-              <div className="pulse-bar-inner">
-                <span
-                  className="pulse-seg regular"
-                  style={{ width: `${(summary.regularTotal / maxSum) * 100}%` }}
-                />
-                <span
-                  className="pulse-seg cushion"
-                  style={{ width: `${(summary.cushionTotal / maxSum) * 100}%` }}
-                />
-              </div>
-              {isOverPlan && (
-                <span
-                  className="pulse-bar-plan-mark"
-                  style={{ left: `${(summary.planned / maxSum) * 100}%` }}
-                  aria-label="План 100%"
-                />
-              )}
-              {summary.isCurrent && summary.planned > 0 && (
-                <span
-                  className="pulse-bar-today"
-                  style={{ left: `${(Math.min(summary.planned * summary.elapsed, maxSum) / maxSum) * 100}%` }}
-                />
-              )}
-            </div>
+            {summaryMarks && (
+              <PulseBar
+                kind="summary"
+                segments={[
+                  { className: 'regular', widthPct: (summary.regularTotal / summaryMarks.max) * 100 },
+                  ...(summary.cushionTotal > 0
+                    ? [{ className: 'cushion', widthPct: (summary.cushionTotal / summaryMarks.max) * 100 }]
+                    : []),
+                ]}
+                planPct={summaryMarks.planPct}
+                todayPct={summaryMarks.todayPct}
+              />
+            )}
 
             <div className="pulse-summary-subrow num">
               {summary.isCurrent ? (
@@ -333,9 +352,7 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
             <div className="pulse-list">
               {summary.rows.map((r) => {
                 const share = summary.spent > 0 ? Math.round((r.total / summary.spent) * 100) : 0
-                const maxRef = Math.max(r.plan, r.total, 1)
-                const showTick = summary.isCurrent && r.plan > 0
-                const tickPos = showTick ? Math.min(((r.plan * summary.elapsed) / maxRef) * 100, 100) : 0
+                const marks = progressBarMarks(r.total, r.plan, summary.elapsed, summary.isCurrent)
                 const isExpanded = expandedCats.has(r.categoryId)
                 const visibleEntries = isExpanded || r.entries.length <= TAG_LIMIT ? r.entries : r.entries.slice(0, TAG_LIMIT)
                 const hiddenCount = r.entries.length - visibleEntries.length
@@ -361,21 +378,16 @@ export function Pulse({ currentMonth }: { currentMonth: string }) {
                           {r.plan > 0 && <div className="pulse-cat-plan">из {formatAmount(r.plan)}</div>}
                         </div>
                       </div>
-                      <div className="pulse-cat-bar">
-                        <div className="pulse-bar-inner">
-                          <span
-                            className={`pulse-seg regular${r.over && r.other === 0 && r.cushion === 0 ? ' over' : ''}`}
-                            style={{ width: `${(r.primary / maxRef) * 100}%` }}
-                          />
-                          {r.other > 0 && (
-                            <span className="pulse-seg other" style={{ width: `${(r.other / maxRef) * 100}%` }} />
-                          )}
-                          {r.cushion > 0 && (
-                            <span className="pulse-seg cushion" style={{ width: `${(r.cushion / maxRef) * 100}%` }} />
-                          )}
-                        </div>
-                        {showTick && <span className="pulse-bar-today" style={{ left: `${tickPos}%` }} />}
-                      </div>
+                      <PulseBar
+                        kind="cat"
+                        segments={[
+                          { className: 'regular', widthPct: (r.primary / marks.max) * 100 },
+                          ...(r.other > 0 ? [{ className: 'other', widthPct: (r.other / marks.max) * 100 }] : []),
+                          ...(r.cushion > 0 ? [{ className: 'cushion', widthPct: (r.cushion / marks.max) * 100 }] : []),
+                        ]}
+                        planPct={marks.planPct}
+                        todayPct={marks.todayPct}
+                      />
                     </button>
 
                     <div className="pulse-tags">

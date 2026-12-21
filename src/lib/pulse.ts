@@ -136,6 +136,27 @@ export function monthElapsedInfo(month: string, now = new Date()) {
   return { elapsed: Math.min(Math.max(day / daysInMonth, 0), 1), day, daysInMonth, isCurrent: true }
 }
 
+export interface ProgressBarMarks {
+  max: number
+  planPct: number | null
+  todayPct: number | null
+}
+
+export function progressBarMarks(
+  spent: number,
+  plan: number,
+  elapsed: number,
+  isCurrent: boolean,
+): ProgressBarMarks {
+  const max = Math.max(plan, spent, 1)
+  const planPct = plan > 0 && spent > plan ? (plan / max) * 100 : null
+  const todayPct =
+    isCurrent && plan > 0 && elapsed > 0 && elapsed < 1
+      ? ((plan * elapsed) / max) * 100
+      : null
+  return { max, planPct, todayPct }
+}
+
 export function accountRoleForCategory(
   account: Pick<Entity, 'id' | 'in_balance'> | undefined,
   category: Pick<Entity, 'default_account_id'> | undefined,
