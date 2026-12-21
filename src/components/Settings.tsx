@@ -2,7 +2,7 @@ import { CalendarRange, Check, ChevronRight, Copy, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { errorText, supabase } from '../lib/supabase'
 import { setThemePref, useThemePref, type ThemePref } from '../lib/theme'
-import { selectKind, useBudget } from '../store/budget'
+import { useBudget } from '../store/budget'
 import { Orb } from './Coin'
 import { Sheet } from './Sheet'
 
@@ -14,8 +14,6 @@ const THEMES: { value: ThemePref; label: string }[] = [
 
 export function Settings({ onClose, onOpenPlan }: { onClose(): void; onOpenPlan(): void }) {
   const household = useBudget((s) => s.household)
-  const setDistributionSource = useBudget((s) => s.setDistributionSource)
-  const [savingSource, setSavingSource] = useState(false)
   const members = useBudget((s) => s.members)
   const userId = useBudget((s) => s.userId)
   const entities = useBudget((s) => s.entities)
@@ -81,20 +79,10 @@ export function Settings({ onClose, onOpenPlan }: { onClose(): void; onOpenPlan(
             </span>
             <span className="settings-action-main">
               <span className="settings-action-title">План на месяц</span>
-              <span className="settings-action-sub">Лимиты категорий и распределение</span>
+              <span className="settings-action-sub">Распределение по счетам и подписки</span>
             </span>
             <ChevronRight size={18} className="chev" aria-hidden="true" />
           </button>
-          <label className="field-sub">
-            <span>Источник для распределения</span>
-            <select className="input" value={household.distribution_source_id ?? ''} disabled={savingSource} onChange={async (event) => {
-              setSavingSource(true)
-              try { await setDistributionSource(event.target.value || null) } finally { setSavingSource(false) }
-            }}>
-              <option value="">Выбирать при распределении</option>
-              {selectKind(entities, 'account').map((a) => <option value={a.id} key={a.id}>{a.name}</option>)}
-            </select>
-          </label>
         </div>
       )}
 

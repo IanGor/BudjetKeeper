@@ -31,10 +31,22 @@ export interface Transaction {
 
 export interface Household {
   distribution_source_id: string | null
+  distribution_source_ids: string[]
   id: string
   name: string
   invite_code: string
   max_members: number
+}
+
+export interface Subscription {
+  id: string
+  household_id: string
+  name: string
+  amount_kopecks: number
+  period: 'month' | 'year'
+  active: boolean
+  position: number
+  created_at: string
 }
 
 export interface Member {

@@ -214,6 +214,72 @@ describe.skipIf(!url || !key || !serviceKey)('database', () => {
     expect((eveReport.data as { spending: unknown[] }).spending).toEqual([])
   })
 
+  it('supports multi-source distribution, last_allocations, and subscriptions with RLS', async () => {
+    const aliceIds = ids
+    const { data: eveHh } = await eve.from('household_members').select('household_id').single()
+    const eveIds = await entityIds(eve)
+    const { error: badSrcErr } = await alice.from('households').update({ distribution_source_ids: [eveIds['Карта']] }).eq('id', hid)
+    expect(badSrcErr?.message).toMatch(/invalid distribution source/)
+
+    expect((await alice.from('households').update({ distribution_source_ids: [aliceIds['Карта'], aliceIds['Наличные']] }).eq('id', hid)).error).toBeNull()
+
+    const reqId = crypto.randomUUID()
+    const today = new Date().toISOString().slice(0, 10)
+    // Ensure fresh target account exists for alice
+    const { data: newAcc, error: accErr } = await alice
+      .from('entities')
+      .insert({ household_id: hid, kind: 'account', name: 'Резерв', icon: 'wallet', color: '#3a86f0', position: 9 })
+      .select('id')
+      .single()
+    expect(accErr).toBeNull()
+    const balBefore = (await totals(alice))[aliceIds['Карта']] + (await totals(alice))[aliceIds['Наличные']]
+    expect(balBefore).toBeGreaterThan(1000)
+
+    const dist = await alice.rpc('distribute_multi_budget', {
+      p_id: reqId,
+      p_sources: [aliceIds['Карта'], aliceIds['Наличные']],
+      p_allocations: { [newAcc!.id]: 1000 },
+      p_date: today,
+    })
+    expect(dist.error).toBeNull()
+    const retry = await bob.rpc('distribute_multi_budget', {
+      p_id: reqId,
+      p_sources: [aliceIds['Карта'], aliceIds['Наличные']],
+      p_allocations: { [newAcc!.id]: 1000 },
+      p_date: today,
+    })
+    expect(retry.error).toBeNull()
+    expect((await totals(alice))[newAcc!.id]).toBe(1000)
+
+    const over = await alice.rpc('distribute_multi_budget', {
+      p_id: crypto.randomUUID(),
+      p_sources: [newAcc!.id],
+      p_allocations: { [aliceIds['Карта']]: 999999 },
+      p_date: today,
+    })
+    expect(over.error?.message).toMatch(/insufficient source balance/)
+
+    const nextMonth = new Date()
+    nextMonth.setDate(1)
+    nextMonth.setMonth(nextMonth.getMonth() + 1)
+    const state = await bob.rpc('monthly_budget_state', { p_month: nextMonth.toISOString().slice(0, 10) })
+    expect(state.error).toBeNull()
+    expect((state.data as { last_allocations: Record<string, number> }).last_allocations[newAcc!.id]).toBe(1000)
+
+    // Subscriptions CRUD + RLS
+    const subIns = await alice
+      .from('subscriptions')
+      .insert({ household_id: hid, name: 'TG', amount_kopecks: 199000, period: 'year', active: true, position: 0 })
+      .select('id')
+      .single()
+    expect(subIns.error).toBeNull()
+    expect((await bob.from('subscriptions').select('id')).data).toHaveLength(1)
+    expect((await eve.from('subscriptions').select('id')).data).toEqual([])
+    expect((await eve.from('subscriptions').insert({ household_id: eveHh!.household_id, name: 'Other', amount_kopecks: 100, period: 'month' })).error).toBeNull()
+    expect((await bob.from('subscriptions').update({ active: false }).eq('id', subIns.data!.id)).error).toBeNull()
+    expect((await bob.from('subscriptions').delete().eq('id', subIns.data!.id)).error).toBeNull()
+  })
+
   it('does not let anyone sign up', async () => {
     const { error } = await client().auth.signUp({ email: `new-${crypto.randomUUID().slice(0, 8)}@test.local`, password: 'password123' })
     expect(error?.message).toMatch(/signups not allowed|disabled/i)

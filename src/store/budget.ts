@@ -5,7 +5,7 @@ import { emptyMonthlyBudget, nextMonth, type MonthlyBudget, type Distribution } 
 import type { PulseReportData } from '../lib/pulse'
 import { applyTransaction, monthStart, type Totals } from '../lib/totals'
 import { readThroughDay } from '../lib/transactionDays'
-import type { Entity, EntityKind, Household, Member, Transaction } from '../lib/types'
+import type { Entity, EntityKind, Household, Member, Subscription, Transaction } from '../lib/types'
 
 type Status = 'loading' | 'failed' | 'signedOut' | 'onboarding' | 'ready'
 
@@ -36,6 +36,7 @@ interface BudgetState {
   totals: Totals
   month: string
   monthlyBudget: MonthlyBudget
+  subscriptions: Subscription[]
   /** bumped on every transaction change so open lists can reload */
   txVersion: number
   toast: string | null
@@ -48,10 +49,16 @@ interface BudgetState {
   loadAll(): Promise<void>
   refreshTotals(): Promise<void>
   loadMonthlyBudget(): Promise<void>
+  loadSubscriptions(): Promise<void>
   setDistributionSource(id: string | null): Promise<boolean>
+  setDistributionSources(ids: string[]): Promise<boolean>
   distribute(id: string, source: string, allocations: Record<string, number>, date: string): Promise<Distribution | { rejected: true } | null>
+  distributeMulti(id: string, sources: string[], allocations: Record<string, number>, date: string): Promise<Distribution | { rejected: true } | null>
   saveMonthlyPlan(month: string, limits: Record<string, number>): Promise<boolean>
   saveCategoryPlan(id: string, amountKopecks: number | null): Promise<boolean>
+  createSubscription(input: { name: string; amount_kopecks: number; period: 'month' | 'year'; active?: boolean }): Promise<Subscription | null>
+  updateSubscription(id: string, patch: Partial<Pick<Subscription, 'name' | 'amount_kopecks' | 'period' | 'active'>>): Promise<boolean>
+  deleteSubscription(id: string): Promise<boolean>
   loadMembers(): Promise<void>
   showToast(message: string): void
   clearToast(): void
@@ -95,6 +102,7 @@ export const useBudget = create<BudgetState>((set, get) => {
     totals: {},
     month: monthStart(),
     monthlyBudget: emptyMonthlyBudget(),
+    subscriptions: [],
     txVersion: 0,
     toast: null,
 
@@ -115,7 +123,7 @@ export const useBudget = create<BudgetState>((set, get) => {
 
     async setSession(session) {
       if (!session) {
-        set({ status: 'signedOut', userId: null, household: null, members: [], entities: {}, totals: {}, monthlyBudget: emptyMonthlyBudget() })
+        set({ status: 'signedOut', userId: null, household: null, members: [], entities: {}, totals: {}, monthlyBudget: emptyMonthlyBudget(), subscriptions: [] })
         return
       }
       if (session.user.id === get().userId && get().status === 'ready') return
@@ -146,24 +154,33 @@ export const useBudget = create<BudgetState>((set, get) => {
         }
 
         const hid = me.household_id as string
-        const [h, members, entities, totals, monthly] = await Promise.all([
-          supabase.from('households').select('id, name, invite_code, max_members, distribution_source_id').eq('id', hid).single(),
+        const [h, members, entities, totals, monthly, subs] = await Promise.all([
+          supabase.from('households').select('id, name, invite_code, max_members, distribution_source_id, distribution_source_ids').eq('id', hid).single(),
           supabase.from('household_members').select('household_id, user_id, display_name').eq('household_id', hid),
           supabase.from('entities').select('*').eq('household_id', hid).order('position'),
           supabase.rpc('entity_totals', { p_month: month }),
           supabase.rpc('monthly_budget_state', { p_month: month }),
+          supabase.from('subscriptions').select('*').eq('household_id', hid).order('position').order('created_at'),
         ])
-        const err = h.error ?? members.error ?? entities.error ?? totals.error ?? monthly.error
+        const err = h.error ?? members.error ?? entities.error ?? totals.error ?? monthly.error ?? subs.error
         if (err) return giveUp(err)
 
+        const rawMonthly = (monthly.data ?? {}) as Partial<MonthlyBudget>
+        const rawHousehold = h.data as Partial<Household>
         set({
           status: 'ready',
           month,
-          household: h.data as Household,
+          household: {
+            ...(rawHousehold as Household),
+            distribution_source_ids: Array.isArray(rawHousehold.distribution_source_ids)
+              ? rawHousehold.distribution_source_ids
+              : rawHousehold.distribution_source_id ? [rawHousehold.distribution_source_id] : [],
+          },
           members: members.data as Member[],
           entities: Object.fromEntries((entities.data as Entity[]).map((e) => [e.id, e])),
           totals: toTotals(totals.data),
-          monthlyBudget: monthly.data as MonthlyBudget,
+          monthlyBudget: { ...emptyMonthlyBudget(), ...rawMonthly, last_allocations: rawMonthly.last_allocations ?? {} },
+          subscriptions: (subs.data ?? []) as Subscription[],
           txVersion: get().txVersion + 1,
         })
       } catch (err) {
@@ -184,8 +201,10 @@ export const useBudget = create<BudgetState>((set, get) => {
           const { data, error } = await supabase.rpc('entity_totals', { p_month: month })
           if (!error) {
             const monthly = await supabase.rpc('monthly_budget_state', { p_month: month })
-            if (!monthly.error) set({ month, totals: toTotals(data), monthlyBudget: monthly.data as MonthlyBudget })
-            else fail(monthly.error)
+            if (!monthly.error) {
+              const rawMonthly = (monthly.data ?? {}) as Partial<MonthlyBudget>
+              set({ month, totals: toTotals(data), monthlyBudget: { ...emptyMonthlyBudget(), ...rawMonthly, last_allocations: rawMonthly.last_allocations ?? {} } })
+            } else fail(monthly.error)
           } else fail(error)
         } while (refreshAgain)
       })()
@@ -199,15 +218,43 @@ export const useBudget = create<BudgetState>((set, get) => {
     async loadMonthlyBudget() {
       const { data, error } = await supabase.rpc('monthly_budget_state', { p_month: get().month })
       if (error) { fail(error); return }
-      set({ monthlyBudget: data as MonthlyBudget })
+      const rawMonthly = (data ?? {}) as Partial<MonthlyBudget>
+      set({ monthlyBudget: { ...emptyMonthlyBudget(), ...rawMonthly, last_allocations: rawMonthly.last_allocations ?? {} } })
+    },
+
+    async loadSubscriptions() {
+      const hid = get().household?.id
+      if (!hid) return
+      const { data, error } = await supabase
+        .from('subscriptions')
+        .select('*')
+        .eq('household_id', hid)
+        .order('position')
+        .order('created_at')
+      if (error) { fail(error); return }
+      set({ subscriptions: (data ?? []) as Subscription[] })
     },
 
     async setDistributionSource(id) {
       const household = get().household
       if (!household) return false
-      const { error } = await supabase.from('households').update({ distribution_source_id: id }).eq('id', household.id)
+      const ids = id ? [id] : []
+      const { error } = await supabase.from('households').update({ distribution_source_id: id, distribution_source_ids: ids }).eq('id', household.id)
       if (error) return fail(error)
-      set({ household: { ...get().household!, distribution_source_id: id } })
+      set({ household: { ...get().household!, distribution_source_id: id, distribution_source_ids: ids } })
+      return true
+    },
+
+    async setDistributionSources(ids) {
+      const household = get().household
+      if (!household) return false
+      const prev = household.distribution_source_ids
+      set({ household: { ...household, distribution_source_ids: ids } })
+      const { error } = await supabase.from('households').update({ distribution_source_ids: ids }).eq('id', household.id)
+      if (error) {
+        set({ household: { ...get().household!, distribution_source_ids: prev } })
+        return fail(error)
+      }
       return true
     },
 
@@ -226,6 +273,59 @@ export const useBudget = create<BudgetState>((set, get) => {
       get().bumpTx()
       await get().refreshTotals()
       return data as Distribution
+    },
+
+    async distributeMulti(id, sources, allocations, date) {
+      const { data, error } = await supabase.rpc('distribute_multi_budget', { p_id: id, p_sources: sources, p_allocations: allocations, p_date: date })
+      if (error) {
+        fail(error)
+        if (['22023', '22P02', '42501', '23514'].includes(error.code)) {
+          await get().refreshTotals()
+          return { rejected: true }
+        }
+        return null
+      }
+      set({ monthlyBudget: { ...get().monthlyBudget, distribution: data as Distribution } })
+      get().bumpTx()
+      await get().refreshTotals()
+      return data as Distribution
+    },
+
+    async createSubscription(input) {
+      const hid = get().household?.id
+      if (!hid) return null
+      const position = Math.max(-1, ...get().subscriptions.map((s) => s.position)) + 1
+      const { data, error } = await supabase
+        .from('subscriptions')
+        .insert({ ...input, active: input.active ?? true, household_id: hid, position })
+        .select('*')
+        .single()
+      if (error) { fail(error); return null }
+      const row = data as Subscription
+      set({ subscriptions: [...get().subscriptions, row] })
+      return row
+    },
+
+    async updateSubscription(id, patch) {
+      const prev = get().subscriptions
+      set({ subscriptions: prev.map((s) => (s.id === id ? { ...s, ...patch } : s)) })
+      const { error } = await supabase.from('subscriptions').update(patch).eq('id', id)
+      if (error) {
+        set({ subscriptions: prev })
+        return fail(error)
+      }
+      return true
+    },
+
+    async deleteSubscription(id) {
+      const prev = get().subscriptions
+      set({ subscriptions: prev.filter((s) => s.id !== id) })
+      const { error } = await supabase.from('subscriptions').delete().eq('id', id)
+      if (error) {
+        set({ subscriptions: prev })
+        return fail(error)
+      }
+      return true
     },
 
     async saveMonthlyPlan(month, limits) {

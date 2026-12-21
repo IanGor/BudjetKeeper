@@ -99,7 +99,11 @@ export function Sheet({ title, subtitle, leading, onClose, children, className =
   }, [])
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && dismiss()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const isTop = Array.from(document.querySelectorAll('[role="dialog"]')).at(-1) === sheetRef.current
+      if (isTop) dismiss()
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [dismiss])

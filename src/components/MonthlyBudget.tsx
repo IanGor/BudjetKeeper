@@ -1,153 +1,523 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronDown, Plus, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useOnline } from '../hooks/useOnline'
-import { budgetEvent, distributionSummary, monthLabel, nextMonth, withMonthlyLimits } from '../lib/monthlyBudget'
-import { formatRub, parseRub } from '../lib/money'
+import { formatRub } from '../lib/money'
+import {
+  budgetEvent,
+  multiDistributionSummary,
+  parsePlanAmount,
+  sortDistributionTargets,
+  subscriptionMonthlyKopecks,
+  subscriptionsTotals,
+} from '../lib/monthlyBudget'
 import { todayISO } from '../lib/totals'
+import type { Subscription } from '../lib/types'
 import { selectKind, useBudget } from '../store/budget'
 import { Orb } from './Coin'
+import { EntityEditor } from './EntitySheet'
 import { Sheet } from './Sheet'
 
-interface PendingDistribution { id: string; source: string; allocations: Record<string, number>; date: string }
+interface PendingDistribution {
+  id: string
+  sources: string[]
+  allocations: Record<string, number>
+  date: string
+}
+
 function readPending(key: string): PendingDistribution | null {
-  try { return JSON.parse(localStorage.getItem(key) ?? 'null') } catch { return null }
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<PendingDistribution> | null
+    if (!raw || typeof raw.id !== 'string' || !Array.isArray(raw.sources) || !raw.allocations || typeof raw.date !== 'string') {
+      return null
+    }
+    return raw as PendingDistribution
+  } catch {
+    return null
+  }
+}
+
+function toInput(kopecks: number): string {
+  if (!kopecks || kopecks <= 0) return ''
+  return String(Math.round(kopecks) / 100)
 }
 
 export function MonthlyBudget({ onClose }: { onClose(): void }) {
+  const [tab, setTab] = useState<'distribute' | 'subs'>('distribute')
+  const [busy, setBusy] = useState(false)
+
+  return (
+    <Sheet className="monthly-budget" title="План на месяц" dismissDisabled={busy} onClose={onClose}>
+      <div className="segmented plan-tabs" role="tablist" aria-label="План на месяц">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'distribute'}
+          className={tab === 'distribute' ? 'on' : ''}
+          onClick={() => setTab('distribute')}
+        >
+          Распределение
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'subs'}
+          className={tab === 'subs' ? 'on' : ''}
+          onClick={() => setTab('subs')}
+        >
+          Подписки
+        </button>
+      </div>
+
+      {tab === 'distribute'
+        ? <DistributeTab onClose={onClose} busy={busy} setBusy={setBusy} />
+        : <SubscriptionsTab busy={busy} />}
+    </Sheet>
+  )
+}
+
+function DistributeTab({
+  onClose,
+  busy,
+  setBusy,
+}: {
+  onClose(): void
+  busy: boolean
+  setBusy(v: boolean): void
+}) {
   const household = useBudget((s) => s.household)!
   const entities = useBudget((s) => s.entities)
   const totals = useBudget((s) => s.totals)
-  const monthly = useBudget((s) => s.monthlyBudget)
   const month = useBudget((s) => s.month)
+  const lastAllocations = useBudget((s) => s.monthlyBudget.last_allocations)
+  const setDistributionSources = useBudget((s) => s.setDistributionSources)
+  const showToast = useBudget((s) => s.showToast)
   const online = useOnline()
-  const accounts = selectKind(entities, 'account')
-  const expenses = useMemo(() => selectKind(withMonthlyLimits(entities, monthly.current_limits), 'expense'), [entities, monthly.current_limits])
-  const target = nextMonth(month)
+
+  const accounts = useMemo(() => selectKind(entities, 'account'), [entities])
   const pendingKey = `bk.distribution.${household.id}`
-  const [pending, setPending] = useState(() => readPending(pendingKey))
-  const [source, setSource] = useState(pending?.source ?? (accounts.some((a) => a.id === household.distribution_source_id) ? household.distribution_source_id! : accounts[0]?.id ?? ''))
-  const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(pending?.allocations ?? {}).map(([id, amount]) => [id, String(amount / 100)])))
-  const [step, setStep] = useState<'start' | 'distribute' | 'offer' | 'limits'>(pending ? 'distribute' : 'start')
-  const [limits, setLimits] = useState<Record<string, string>>({})
-  const [busy, setBusy] = useState(false)
-  const saving = useRef(false)
+  const [pending, setPending] = useState<PendingDistribution | null>(() => readPending(pendingKey))
+
+  const savedSources = useMemo(() => {
+    const raw = household.distribution_source_ids?.length
+      ? household.distribution_source_ids
+      : household.distribution_source_id ? [household.distribution_source_id] : []
+    return raw.filter((id) => entities[id]?.kind === 'account' && !entities[id].archived)
+  }, [household.distribution_source_ids, household.distribution_source_id, entities])
+
+  const sourceIds = pending ? pending.sources : savedSources
+  const sourceSet = useMemo(() => new Set(sourceIds), [sourceIds])
+
+  const [overrides, setOverrides] = useState<Record<string, string>>(() =>
+    pending ? Object.fromEntries(Object.entries(pending.allocations).map(([id, v]) => [id, toInput(v)])) : {},
+  )
+  const [dropdownOpen, setDropdownOpen] = useState(false)
+  const [addingAccount, setAddingAccount] = useState(false)
   const [error, setError] = useState('')
-  const [confirmedMonth, setConfirmedMonth] = useState(target)
-  const recipients = accounts.filter((a) => a.id !== source)
-  const allocations = Object.fromEntries(recipients.map((a) => [a.id, amounts[a.id]?.trim() ? parseRub(amounts[a.id]) : 0]))
-  const invalid = Object.values(allocations).some((v) => v === null)
-  const { remainder } = distributionSummary(entities[source], totals[source] ?? 0, allocations as Record<string, number>, entities)
-  const available = monthly.distribution?.available_kopecks
-  const limitAmounts = Object.fromEntries(expenses.map((e) => [e.id, limits[e.id]?.trim() ? parseRub(limits[e.id]) : 0]))
-  const invalidLimits = Object.values(limitAmounts).some((v) => v === null)
-  const planned = Object.values(limitAmounts).reduce<number>((sum, v) => sum + (v ?? 0), 0)
-  const difference = (available ?? 0) - planned
+  const saving = useRef(false)
+  const dropdownRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    // Rollover changes the meaning of "next month"; never save the old form under a new date.
-    setStep(readPending(pendingKey) ? 'distribute' : 'start')
-    setError('')
-  }, [month, pendingKey])
+    if (!dropdownOpen) return
+    const onDown = (e: PointerEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) setDropdownOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setDropdownOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [dropdownOpen])
 
-  const openLimits = () => {
-    setLimits(Object.fromEntries(expenses.map((e) => [e.id, String(((Object.hasOwn(monthly.next_limits, e.id) ? monthly.next_limits[e.id] : e.plan_kopecks) ?? 0) / 100)])))
-    setError('')
-    setStep('limits')
+  const targets = useMemo(
+    () => sortDistributionTargets(accounts, sourceIds, lastAllocations, totals),
+    [accounts, sourceIds, lastAllocations, totals],
+  )
+
+  const selectedSources = useMemo(
+    () => sourceIds.map((id) => entities[id]).filter((e): e is typeof accounts[number] => Boolean(e)),
+    [sourceIds, entities],
+  )
+
+  const rowValues = useMemo(() => {
+    const texts: Record<string, string> = {}
+    const parsed: Record<string, number | null> = {}
+    for (const acc of targets) {
+      const def = lastAllocations[acc.id] ?? 0
+      const text = Object.hasOwn(overrides, acc.id)
+        ? overrides[acc.id]
+        : pending ? '' : toInput(def)
+      texts[acc.id] = text
+      parsed[acc.id] = parsePlanAmount(text)
+    }
+    return { texts, parsed }
+  }, [targets, lastAllocations, overrides, pending])
+
+  const invalid = Object.values(rowValues.parsed).some((v) => v === null)
+  const numericAllocations = useMemo(
+    () => Object.fromEntries(Object.entries(rowValues.parsed).map(([id, v]) => [id, v ?? 0])),
+    [rowValues.parsed],
+  )
+  const { available, allocated, remainder } = useMemo(
+    () => multiDistributionSummary(sourceIds, totals, numericAllocations),
+    [sourceIds, totals, numericAllocations],
+  )
+
+  const toggleSource = (id: string) => {
+    if (pending || busy || !online) return
+    const next = sourceSet.has(id) ? sourceIds.filter((x) => x !== id) : [...sourceIds, id]
+    void setDistributionSources(next)
+    setOverrides((prev) => {
+      if (!Object.hasOwn(prev, id)) return prev
+      const copy = { ...prev }
+      delete copy[id]
+      return copy
+    })
   }
-  const start = () => {
-    budgetEvent('distribution_started', { month: target })
-    setStep('distribute')
-  }
+
+  const triggerText = selectedSources.length === 0
+    ? 'Выбрать счета-источники'
+    : selectedSources.map((a) => a.name).join(', ')
+
+  const canConfirm = Boolean(online && !busy && (pending || (sourceIds.length > 0 && !invalid && allocated > 0 && remainder >= 0)))
+
   const confirm = async () => {
-    if (saving.current || !online || (!pending && (invalid || remainder < 0 || !source))) return
+    if (saving.current || !canConfirm) return
     saving.current = true
     setBusy(true)
     setError('')
-    const request = pending ?? { id: crypto.randomUUID(), source, allocations: allocations as Record<string, number>, date: todayISO() }
+    const allocations = Object.fromEntries(
+      Object.entries(numericAllocations).filter(([, amount]) => amount > 0),
+    )
+    const request: PendingDistribution = pending ?? {
+      id: crypto.randomUUID(),
+      sources: sourceIds,
+      allocations,
+      date: todayISO(),
+    }
     try {
-      // Persist before sending: closing the app after a lost response must not duplicate transfers.
+      if (!pending) budgetEvent('distribution_started', { month })
       localStorage.setItem(pendingKey, JSON.stringify(request))
       setPending(request)
-      const result = await useBudget.getState().distribute(request.id, request.source, request.allocations, request.date)
+      const result = await useBudget.getState().distributeMulti(request.id, request.sources, request.allocations, request.date)
       if (result && 'id' in result) {
         localStorage.removeItem(pendingKey)
         setPending(null)
-        setConfirmedMonth(result.month)
         budgetEvent('distribution_confirmed', { month: result.month })
-        setStep('offer')
+        showToast(`Распределено ${formatRub(Object.values(request.allocations).reduce((s, v) => s + v, 0))}`)
+        onClose()
       } else if (result?.rejected) {
         localStorage.removeItem(pendingKey)
         setPending(null)
-        setError('Распределение отклонено. Проверьте остаток и суммы, затем повторите.')
-      } else setError('Не удалось подтвердить результат. Повторите запрос: сохраненные переводы не будут созданы дважды.')
+        setError('Распределение отклонено. Проверьте остатки и суммы.')
+      } else {
+        setError('Не удалось подтвердить результат. Повторите запрос: переводы не создадутся дважды.')
+      }
     } catch {
-      setError('Не удалось сохранить или подтвердить запрос. Проверьте связь и доступ к хранилищу, затем повторите.')
+      setError('Не удалось подтвердить запрос. Проверьте связь и повторите.')
     } finally {
       saving.current = false
       setBusy(false)
     }
   }
-  const saveLimits = async () => {
-    if (saving.current || invalidLimits || !online) return
-    saving.current = true
-    setBusy(true)
-    setError('')
-    try {
-      if (await useBudget.getState().saveMonthlyPlan(target, limitAmounts as Record<string, number>)) {
-        budgetEvent('monthly_plan_saved', { month: target, over: available !== undefined && difference < 0, edited: Boolean(monthly.saved_at) })
-        onClose()
-      } else setError('План не сохранен. Проверьте связь и повторите попытку.')
-    } catch { setError('План не сохранен. Повторите попытку.') }
-    finally { saving.current = false; setBusy(false) }
+
+  return (
+    <>
+      <div className="plan-dropdown" ref={dropdownRef}>
+        <button
+          type="button"
+          className={`plan-dropdown-trigger${dropdownOpen ? ' open' : ''}`}
+          aria-label="Счета-источники"
+          aria-expanded={dropdownOpen}
+          aria-haspopup="listbox"
+          disabled={busy || Boolean(pending)}
+          onClick={() => setDropdownOpen((v) => !v)}
+        >
+          <span className="plan-dropdown-text">{triggerText}</span>
+          <span className="plan-dropdown-sum num">{formatRub(available)}</span>
+          <ChevronDown size={16} className={`plan-dropdown-chev${dropdownOpen ? ' open' : ''}`} />
+        </button>
+
+        {dropdownOpen && (
+          <div className="plan-dropdown-menu" role="listbox" aria-multiselectable="true">
+            {accounts.map((acc) => {
+              const on = sourceSet.has(acc.id)
+              const bal = totals[acc.id] ?? 0
+              return (
+                <button
+                  key={acc.id}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  className={`plan-dropdown-item${on ? ' on' : ''}`}
+                  onClick={() => toggleSource(acc.id)}
+                >
+                  <Orb entity={acc} />
+                  <span className="plan-dropdown-item-name">{acc.name}</span>
+                  <span className={`plan-dropdown-item-bal num${bal < 0 ? ' neg' : ''}`}>{formatRub(bal)}</span>
+                  <span className={`plan-check${on ? ' on' : ''}`}>
+                    {on && <Check size={13} strokeWidth={2.8} />}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="plan-summary" aria-live="polite">
+        <span>Не распределено</span>
+        <strong className={`num${remainder < 0 ? ' error' : remainder === 0 && available > 0 ? ' ok' : ''}`}>
+          {formatRub(remainder)}
+        </strong>
+      </div>
+
+      <fieldset disabled={busy || Boolean(pending)} className="budget-fields">
+        <div className="plan-list">
+          {targets.map((acc) => {
+            const text = rowValues.texts[acc.id] ?? ''
+            const parsed = rowValues.parsed[acc.id]
+            const current = parsed ?? 0
+            const prev = lastAllocations[acc.id] ?? 0
+            const showPrev = prev > 0 && current !== prev
+            const showRest = !invalid && remainder > 0
+
+            return (
+              <div className="plan-row" data-account-id={acc.id} key={acc.id}>
+                <div className="plan-row-main">
+                  <Orb entity={acc} />
+                  <span className="plan-row-meta">
+                    <span className="plan-row-name">{acc.name}</span>
+                    <span className="plan-row-bal num">{formatRub(totals[acc.id] ?? 0)}</span>
+                  </span>
+                  <div className="plan-input-group">
+                    <input
+                      className={`input num${parsed === null ? ' invalid' : ''}`}
+                      inputMode="decimal"
+                      placeholder="0"
+                      aria-label={`Перевод на ${acc.name}`}
+                      value={text}
+                      aria-invalid={parsed === null}
+                      onChange={(e) => setOverrides((prevMap) => ({ ...prevMap, [acc.id]: e.target.value }))}
+                      onBlur={() => {
+                        if (parsed !== null && text.includes('+')) {
+                          setOverrides((prevMap) => ({ ...prevMap, [acc.id]: toInput(parsed) }))
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="plan-clear-btn"
+                      aria-label={`Сбросить ${acc.name}`}
+                      disabled={!text}
+                      onClick={() => setOverrides((prevMap) => ({ ...prevMap, [acc.id]: '' }))}
+                    >
+                      <X size={14} strokeWidth={2.4} />
+                    </button>
+                  </div>
+                </div>
+                {(showPrev || showRest) && (
+                  <div className="plan-row-links">
+                    {showPrev && (
+                      <button
+                        type="button"
+                        className="plan-pill num"
+                        aria-label={`Как в прошлом для ${acc.name}`}
+                        onClick={() => setOverrides((prevMap) => ({ ...prevMap, [acc.id]: toInput(prev) }))}
+                      >
+                        {formatRub(prev)}
+                      </button>
+                    )}
+                    {showRest && (
+                      <button
+                        type="button"
+                        className="plan-pill"
+                        aria-label={`Добавить остаток на ${acc.name}`}
+                        onClick={() => setOverrides((prevMap) => ({ ...prevMap, [acc.id]: toInput(current + remainder) }))}
+                      >
+                        + остаток
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </fieldset>
+
+      <button
+        type="button"
+        className="plan-add-btn"
+        disabled={busy || Boolean(pending)}
+        onClick={() => setAddingAccount(true)}
+      >
+        <Plus size={16} strokeWidth={2.2} />
+        Новый счёт
+      </button>
+
+      {invalid && <p className="error">Проверьте суммы</p>}
+      {!invalid && !pending && remainder < 0 && <p className="error">Сумма больше доступной</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <div className="btn-row">
+        <button type="button" className="btn" disabled={!canConfirm} onClick={() => void confirm()}>
+          {busy ? 'Подтверждение...' : pending ? 'Повторить подтверждение' : 'Распределить'}
+        </button>
+      </div>
+
+      {addingAccount && <EntityEditor kind="account" onClose={() => setAddingAccount(false)} />}
+    </>
+  )
+}
+
+function SubscriptionsTab({ busy }: { busy: boolean }) {
+  const subscriptions = useBudget((s) => s.subscriptions)
+  const updateSubscription = useBudget((s) => s.updateSubscription)
+  const online = useOnline()
+  const [editing, setEditing] = useState<Subscription | 'new' | null>(null)
+
+  const { monthlyKopecks, yearlyKopecks } = useMemo(() => subscriptionsTotals(subscriptions), [subscriptions])
+
+  return (
+    <>
+      <div className="sub-summary">
+        <div>
+          <div className="sub-summary-label">Итого в месяц</div>
+          <div className="sub-summary-total num">{formatRub(monthlyKopecks)}</div>
+        </div>
+        <div className="sub-summary-year num">{formatRub(yearlyKopecks)} / год</div>
+      </div>
+
+      <div className="plan-list">
+        {subscriptions.map((sub) => {
+          const isYear = sub.period === 'year'
+          const monthly = subscriptionMonthlyKopecks(sub)
+          return (
+            <div className={`sub-row${sub.active ? '' : ' paused'}`} key={sub.id}>
+              <button type="button" className="sub-row-main" onClick={() => setEditing(sub)} disabled={busy}>
+                <span className="sub-row-name">{sub.name}</span>
+                {isYear && <span className="sub-row-sub num">{formatRub(sub.amount_kopecks)} / год</span>}
+              </button>
+              <button type="button" className="sub-row-amt num" onClick={() => setEditing(sub)} disabled={busy}>
+                {formatRub(monthly)}
+              </button>
+              <input
+                type="checkbox"
+                role="switch"
+                className="switch"
+                checked={sub.active}
+                disabled={!online || busy}
+                aria-label={sub.name}
+                onChange={(e) => void updateSubscription(sub.id, { active: e.target.checked })}
+              />
+            </div>
+          )
+        })}
+      </div>
+
+      <button type="button" className="plan-add-btn" disabled={!online || busy} onClick={() => setEditing('new')}>
+        <Plus size={16} strokeWidth={2.2} />
+        Добавить подписку
+      </button>
+
+      {editing && (
+        <SubscriptionSheet item={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />
+      )}
+    </>
+  )
+}
+
+function SubscriptionSheet({ item, onClose }: { item?: Subscription; onClose(): void }) {
+  const createSubscription = useBudget((s) => s.createSubscription)
+  const updateSubscription = useBudget((s) => s.updateSubscription)
+  const deleteSubscription = useBudget((s) => s.deleteSubscription)
+  const online = useOnline()
+
+  const [name, setName] = useState(item?.name ?? '')
+  const [amount, setAmount] = useState(item ? toInput(item.amount_kopecks) : '')
+  const [period, setPeriod] = useState<'month' | 'year'>(item?.period ?? 'month')
+  const [active, setActive] = useState(item?.active ?? true)
+  const [saving, setSaving] = useState(false)
+
+  const parsed = parsePlanAmount(amount)
+  const valid = name.trim().length > 0 && parsed !== null && parsed > 0
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!valid || saving || !online || parsed === null) return
+    setSaving(true)
+    const ok = item
+      ? await updateSubscription(item.id, { name: name.trim(), amount_kopecks: parsed, period, active })
+      : Boolean(await createSubscription({ name: name.trim(), amount_kopecks: parsed, period, active }))
+    setSaving(false)
+    if (ok) onClose()
   }
 
-  return <Sheet className="monthly-budget" title={step === 'limits' ? 'Лимиты следующего месяца' : step === 'distribute' ? 'Распределение денег' : 'Планирование бюджета'} subtitle={monthLabel(step === 'offer' ? confirmedMonth : target)} dismissDisabled={busy} onClose={onClose}>
-    {step === 'start' && <>
-      <p className="hint left">Распределите деньги со счета, затем подготовьте лимиты следующего месяца.</p>
-      <div className="btn-row"><button className="btn" onClick={start} disabled={!online || accounts.length === 0}>Распределить деньги</button></div>
-      {accounts.length === 0 && <p className="empty">Добавьте счет, чтобы распределять деньги.</p>}
-      {monthly.distribution && <>
-        <p className="hint left">Доступно для планирования: {formatRub(available!)}. Сумма сохранена при последнем распределении и не меняется после трат.</p>
-        <div className="btn-row"><button className="btn secondary" onClick={openLimits}>{monthly.saved_at ? 'Редактировать лимиты' : 'Продолжить к лимитам'}</button></div>
-      </>}
-      {!monthly.distribution && monthly.saved_at && <div className="btn-row"><button className="btn secondary" onClick={openLimits}>Редактировать лимиты</button></div>}
-    </>}
-    {step === 'distribute' && <>
-      <fieldset disabled={busy || Boolean(pending)} className="budget-fields">
-        <label className="field"><span>Счет-источник</span><select className="input" value={source} onChange={(e) => { setSource(e.target.value); setAmounts({}) }}>
-          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select></label>
-        <p className="hint left">На счете: {formatRub(totals[source] ?? 0)}</p>
-        <div className="budget-rows">{recipients.map((a) => <div className="budget-row" key={a.id}>
-          <label className="budget-amount"><span><Orb entity={a} /><span>{a.name}{a.in_balance === false && <small>Не входит в общий баланс</small>}</span></span>
-            <input className="input num" inputMode="decimal" aria-label={`Перевод на ${a.name}`} value={amounts[a.id] ?? ''} placeholder="0" onChange={(e) => setAmounts({ ...amounts, [a.id]: e.target.value })} aria-invalid={Boolean(amounts[a.id]?.trim()) && parseRub(amounts[a.id]) === null} />
-          </label>
-          <button className="link budget-remainder" disabled={invalid || remainder < 0} onClick={() => setAmounts({ ...amounts, [a.id]: String(((allocations[a.id] ?? 0) + remainder) / 100) })}>Перевести остаток</button>
-        </div>)}</div>
-      </fieldset>
-      <div className="budget-summary" aria-live="polite"><span>Нераспределенный остаток</span><strong className={remainder < 0 ? 'error' : 'num'}>{formatRub(remainder)}</strong></div>
-      {invalid && <p className="error">Введите суммы в рублях, до двух знаков после запятой.</p>}
-      {!invalid && remainder < 0 && <p className="error">Сумма переводов больше остатка источника.</p>}
-      {pending && <p className="hint left">Запрос сохранен. Подтвердите его результат перед новым распределением.</p>}
-      <div className="btn-row"><button className="btn" disabled={!online || busy || (!pending && (invalid || remainder < 0 || !source))} onClick={() => void confirm()}>{busy ? 'Подтверждение...' : pending ? 'Повторить подтверждение' : 'Подтвердить распределение'}</button></div>
-    </>}
-    {step === 'offer' && <>
-      <p>Распределение завершено. Переводы сохранены в истории.</p>
-      {confirmedMonth === target && <div className="btn-row"><button className="btn" onClick={openLimits}>Перейти к лимитам</button></div>}
-      <div className="btn-row"><button className="btn secondary" onClick={onClose}>Закончить позже</button></div>
-    </>}
-    {step === 'limits' && <>
-      <p className="hint left">Эти лимиты начнут действовать с первого числа. Текущие лимиты сохраняются до конца месяца.</p>
-      {available === undefined ? <p className="hint left">Расчетная сумма недоступна. Распределите деньги, чтобы сравнить лимиты с ней.</p> : <div className="budget-summary"><span>Доступно для планирования</span><strong className="num">{formatRub(available)}</strong></div>}
-      <fieldset disabled={busy} className="budget-fields"><div className="budget-rows">{expenses.map((e) => <div className="budget-row" key={e.id}>
-        <label className="budget-amount"><span><Orb entity={e} /><span>{e.name}</span></span><input className="input num" inputMode="decimal" aria-label={`Лимит ${e.name}`} value={limits[e.id] ?? ''} onChange={(event) => setLimits({ ...limits, [e.id]: event.target.value })} aria-invalid={Boolean(limits[e.id]?.trim()) && parseRub(limits[e.id]) === null} /></label>
-      </div>)}</div></fieldset>
-      {expenses.length === 0 && <p className="empty">Категорий расходов пока нет.</p>}
-      <div className="budget-summary" aria-live="polite"><span>Сумма лимитов</span><strong className="num">{formatRub(planned)}</strong></div>
-      {available !== undefined && <div className="budget-summary" aria-live="polite"><span>{difference < 0 ? 'Превышение доступной суммы' : 'Осталось сверх лимитов'}</span><strong className={difference < 0 ? 'error' : 'num'}>{formatRub(Math.abs(difference))}</strong></div>}
-      {available !== undefined && difference < 0 && <p className="hint left">Можно сохранить: превышение может покрываться накоплениями.</p>}
-      {invalidLimits && <p className="error">Проверьте суммы лимитов. Допустимы рубли и копейки.</p>}
-      <div className="btn-row"><button className="btn" onClick={() => void saveLimits()} disabled={busy || !online || invalidLimits}>{busy ? 'Сохранение...' : 'Сохранить лимиты'}</button></div>
-    </>}
-    {error && <p className="error" role="alert">{error}</p>}
-  </Sheet>
+  const remove = async () => {
+    if (!item || saving || !online) return
+    setSaving(true)
+    const ok = await deleteSubscription(item.id)
+    setSaving(false)
+    if (ok) onClose()
+  }
+
+  return (
+    <Sheet title={item ? 'Подписка' : 'Новая подписка'} dismissDisabled={saving} onClose={onClose}>
+      <form onSubmit={(e) => void submit(e)}>
+        <label className="field">
+          <span>Название</span>
+          <input className="input" maxLength={60} value={name} autoFocus={!item} onChange={(e) => setName(e.target.value)} />
+        </label>
+
+        <label className="field">
+          <span>Сумма, ₽</span>
+          <input className="input num" inputMode="decimal" value={amount} placeholder="0" onChange={(e) => setAmount(e.target.value)} />
+          {parsed === null && <span className="error">Проверьте сумму</span>}
+        </label>
+
+        <div className="field">
+          <span>Период</span>
+          <div className="segmented" role="radiogroup" aria-label="Период">
+            <button type="button" role="radio" aria-checked={period === 'month'} className={period === 'month' ? 'on' : ''} onClick={() => setPeriod('month')}>
+              Раз в месяц
+            </button>
+            <button type="button" role="radio" aria-checked={period === 'year'} className={period === 'year' ? 'on' : ''} onClick={() => setPeriod('year')}>
+              Раз в год
+            </button>
+          </div>
+          {period === 'year' && parsed !== null && parsed > 0 && (
+            <div className="sub-preview num">{formatRub(Math.round(parsed / 12))} / мес</div>
+          )}
+        </div>
+
+        <label className="switch-row">
+          <span className="main">
+            <span>Активна</span>
+          </span>
+          <input type="checkbox" role="switch" className="switch" checked={active} onChange={(e) => setActive(e.target.checked)} />
+        </label>
+
+        <div className="btn-row">
+          <button type="submit" className="btn" disabled={!valid || saving || !online}>
+            {item ? 'Сохранить' : 'Добавить'}
+          </button>
+        </div>
+
+        {item && (
+          <div className="btn-row">
+            <button type="button" className="btn danger" disabled={saving || !online} onClick={() => void remove()}>
+              <Trash2 size={16} /> Удалить
+            </button>
+          </div>
+        )}
+      </form>
+    </Sheet>
+  )
 }

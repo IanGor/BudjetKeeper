@@ -765,19 +765,202 @@ button.list-row:active { background: var(--surface-2); }
 
 /* Monthly planning extends the existing sheets and form controls. */
 .budget-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
-.budget-row { padding: 12px 0; border-bottom: 1px solid var(--hairline); }
-.budget-amount { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 35%); gap: 12px; align-items: center; }
-.budget-amount > span { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
-.budget-amount .orb { --orb: 32px; flex: none; }
-.budget-amount small { display: block; font-size: 12px; color: var(--muted); line-height: 1.4; }
-.budget-amount input { text-align: right; }
-.budget-remainder { display: block; margin-left: auto; min-height: 40px; font-size: 13px; }
-.budget-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 16px 0 8px; font-size: 14px; }
-.budget-summary strong { flex: none; font-size: 17px; font-variant-numeric: tabular-nums; }
-.budget-row input[aria-invalid='true'] { border-color: var(--error); }
-.budget-remainder:disabled { opacity: .45; }
+.plan-tabs { margin-bottom: 12px; }
 
-.monthly-budget .hint, .monthly-budget .subtitle, .monthly-budget .budget-amount small { color: var(--text-2); }
+.plan-dropdown { position: relative; margin-bottom: 10px; }
+.plan-dropdown-trigger {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.plan-dropdown-trigger.open { border-color: var(--accent); background: var(--surface); }
+.plan-dropdown-trigger:disabled { opacity: 0.55; }
+.plan-dropdown-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-dropdown-sum { flex: none; font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.plan-dropdown-chev { flex: none; color: var(--muted); transition: transform 0.2s var(--ease-out); }
+.plan-dropdown-chev.open { transform: rotate(180deg); }
+
+.plan-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  max-height: 260px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--glass-shadow);
+  padding: 4px 0;
+}
+.plan-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  text-align: left;
+}
+.plan-dropdown-item:active { background: var(--surface-press); }
+.plan-dropdown-item.on { background: var(--accent-soft); }
+.plan-dropdown-item .orb { --orb: 28px; }
+.plan-dropdown-item-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-dropdown-item-bal { flex: none; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.plan-dropdown-item-bal.neg { color: var(--error); }
+.plan-check {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--hairline);
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+.plan-check.on { background: var(--accent); border-color: var(--accent); }
+
+.plan-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0 12px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 14px;
+  color: var(--text-2);
+}
+.plan-summary strong { flex: none; font-size: 20px; font-weight: 700; color: var(--ink); }
+.plan-summary strong.error { color: var(--error); }
+.plan-summary strong.ok { color: var(--success); }
+
+.plan-list { display: flex; flex-direction: column; }
+.plan-row { padding: 10px 0; border-bottom: 1px solid var(--hairline); }
+.plan-row-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(126px, 42%);
+  gap: 10px;
+  align-items: center;
+}
+.plan-row-main .orb { --orb: 32px; }
+.plan-row-meta { display: flex; flex-direction: column; min-width: 0; }
+.plan-row-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-row-bal { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.plan-input-group { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.plan-input-group .input { height: 38px; padding: 0 10px; text-align: right; font-weight: 650; }
+.plan-input-group .input.invalid { border-color: var(--error); }
+.plan-clear-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+.plan-clear-btn:disabled { opacity: 0.25; }
+.plan-clear-btn:not(:disabled):active { background: var(--surface-press); }
+
+.plan-row-links {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  padding-left: 42px;
+}
+.plan-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--section);
+  background: var(--surface-2);
+  white-space: nowrap;
+}
+.plan-pill:active { background: var(--surface-press); }
+
+.plan-add-btn {
+  width: 100%;
+  height: 42px;
+  margin-top: 12px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--section);
+  background: var(--accent-soft);
+}
+.plan-add-btn:disabled { opacity: 0.45; }
+
+.sub-summary {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+.sub-summary-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.sub-summary-total { font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
+.sub-summary-year { font-size: 13px; color: var(--muted); white-space: nowrap; }
+
+.sub-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.sub-row.paused { opacity: 0.45; }
+.sub-row-main { display: flex; flex-direction: column; min-width: 0; text-align: left; }
+.sub-row-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub-row-sub { font-size: 12px; color: var(--muted); }
+.sub-row-amt { font-size: 14px; font-weight: 700; white-space: nowrap; text-align: right; }
+.sub-preview { font-size: 13px; font-weight: 600; color: var(--section); margin-top: 4px; }
+
+.monthly-budget .btn:not(.secondary):not(.danger) { background: var(--section); }
+.monthly-budget :is(button, select):focus-visible { outline: 2px solid var(--section); outline-offset: 2px; }
 
 /* Monday-first date calendar. Sits in the sheet flow so the scrolling sheet can show every row. */
 .date-block { min-width: 0; }
@@ -1315,9 +1498,6 @@ button.list-row:active { background: var(--surface-2); }
 }
 .day-add-btn:active { transform: scale(0.92); background: var(--surface-press); }
 .cal-day.on:active { background: var(--accent-press); }
-.monthly-budget .link { color: var(--section); }
-.monthly-budget .btn:not(.secondary) { background: var(--section); }
-.monthly-budget :is(button, select):focus-visible { outline: 2px solid var(--section); outline-offset: 2px; }
 
 /* iPadOS standalone: reserve top-left room for system window controls (traffic lights) */
 :root[data-ipados-standalone='true'] {

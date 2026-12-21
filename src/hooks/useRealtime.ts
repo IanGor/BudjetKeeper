@@ -43,6 +43,7 @@ export function useRealtime() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'monthly_limits', filter }, () => void store().loadMonthlyBudget())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'monthly_plans', filter }, () => void store().loadMonthlyBudget())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'budget_distributions', filter }, () => void store().loadMonthlyBudget())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'subscriptions', filter }, () => void store().loadSubscriptions())
       // changes are captured only from this point (it arrives after SUBSCRIBED):
       // re-fetch to cover the gap since the initial load
       .on('system', {}, (m: { extension?: string; status?: string }) => {
