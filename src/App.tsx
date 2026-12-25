@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Board } from './components/Board'
+import { Snowfall } from './components/Snowfall'
 import { useOnline } from './hooks/useOnline'
 import { supabase, supabaseConfigured } from './lib/supabase'
 import { Auth } from './pages/Auth'
@@ -44,6 +45,7 @@ export function App() {
 
   return (
     <>
+      <Snowfall />
       {status === 'loading' && <div className="splash">Загрузка…</div>}
       {status === 'failed' && (
         <div className="splash">

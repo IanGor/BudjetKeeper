@@ -41,6 +41,7 @@
   --glass-border: rgba(17, 18, 20, 0.1);
   --glass-shadow: 0 10px 28px -8px rgba(17, 18, 20, 0.18), 0 1px 3px rgba(17, 18, 20, 0.08);
   --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --snow-color: rgba(104, 156, 228, 0.36);
 
   --phi: 1.618;
   --gutter: 16px;
@@ -92,6 +93,7 @@
     --glass-border: rgba(255, 255, 255, 0.12);
     --glass-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.06) inset;
     --thumb-shadow: 0 1px 4px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+    --snow-color: rgba(218, 232, 255, 0.30);
   }
 }
 
@@ -125,6 +127,7 @@
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.06) inset;
   --thumb-shadow: 0 1px 4px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  --snow-color: rgba(218, 232, 255, 0.30);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -152,6 +155,10 @@ input, textarea { font: inherit; color: inherit; }
 /* ------------------------------------------------------------ board */
 
 .board {
+  position: relative;
+  z-index: 1;
+  --dock-lift: max(18px, calc(36px - var(--safe-bottom)));
+  --dock-space: calc(58px + var(--dock-lift));
   height: 100%;
   max-width: 1000px;
   margin: 0 auto;
@@ -634,6 +641,8 @@ button.list-row:active { background: var(--surface-2); }
 /* ------------------------------------------------------------ auth / misc */
 
 .center-page {
+  position: relative;
+  z-index: 1;
   height: 100%; overflow-y: auto;
   display: flex; flex-direction: column; justify-content: center;
   padding: calc(24px + var(--safe-top)) var(--gutter) calc(24px + var(--safe-bottom));
@@ -665,7 +674,7 @@ button.list-row:active { background: var(--surface-2); }
   font-size: 13px; font-weight: 600;
   background: var(--error); color: #fff;
 }
-.splash { height: 100%; display: grid; place-items: center; color: var(--muted); }
+.splash { position: relative; z-index: 1; height: 100%; display: grid; place-items: center; color: var(--muted); }
 .splash-failed { display: grid; gap: 14px; justify-items: center; padding: 0 24px; text-align: center; }
 .splash-failed p { margin: 0; }
 
@@ -676,6 +685,7 @@ button.list-row:active { background: var(--surface-2); }
   .closing .sheet { animation-name: fade-out; }
   .toast { animation: fade-in 0.2s ease; }
   .collapse, .chevron, .orb-fill, .ios-dock-thumb { transition: none; }
+  .snowfall { display: none; }
   .coin-cell, .orb, .ghost, .ghost .orb { transition: opacity 0.15s ease; animation: none; }
   .coin-cell.role-over { transform: none; }
 }
@@ -1005,7 +1015,7 @@ button.list-row:active { background: var(--surface-2); }
   flex: none;
   display: flex;
   justify-content: center;
-  padding: 8px 0 2px;
+  padding: 8px 0 var(--dock-lift);
   pointer-events: none;
 }
 .ios-dock {
@@ -1082,8 +1092,8 @@ button.list-row:active { background: var(--surface-2); }
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  margin: 0 calc(-1 * var(--gutter)) -60px;
-  padding: 0 var(--gutter) 82px;
+  margin: 0 calc(-1 * var(--gutter)) calc(-1 * var(--dock-space));
+  padding: 0 var(--gutter) calc(var(--dock-space) + 22px);
 }
 
 .pulse-month-nav {
@@ -1524,4 +1534,42 @@ button.list-row:active { background: var(--surface-2); }
 }
 :root[data-ipados-standalone='true'] .sheet {
   max-height: calc(100% - max(var(--safe-top), 44px) - 8px);
+}
+
+/* ------------------------------------------------------------ background snowfall */
+
+.snowfall {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  contain: strict;
+}
+.snowflake {
+  position: absolute;
+  top: 0;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  color: var(--snow-color);
+  opacity: var(--o);
+  will-change: transform;
+  animation: snow-fall var(--dur) linear var(--delay) infinite;
+}
+.snowflake.dot {
+  border-radius: 50%;
+  background: currentColor;
+}
+.snowflake.crystal svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@keyframes snow-fall {
+  0% { transform: translate3d(0, -10vh, 0) rotate(0deg); }
+  28% { transform: translate3d(var(--sway), 28vh, 0) rotate(110deg); }
+  68% { transform: translate3d(calc(var(--sway) * -0.7), 68vh, 0) rotate(245deg); }
+  100% { transform: translate3d(calc(var(--sway) * 0.2), 108vh, 0) rotate(360deg); }
 }
